@@ -36,6 +36,7 @@ from app.schemas import (
 from app.services import google_places
 from app.services.gemini import GeminiClientProtocol, GeminiError
 from app.services.route_order import PIN_FIRST, PIN_LAST, haversine_km, last_coords, order_day_places
+from app.services.people import add_default_participants
 from app.services.trip_days import build_days_for_range
 
 # --- 상한/예산 ------------------------------------------------------------------
@@ -1076,6 +1077,7 @@ def _create_trip(
     )
     db.add(trip)
     db.flush()  # trip.id 확보
+    add_default_participants(db, trip.id)
 
     days = build_days_for_range(trip.id, request.start_date, request.end_date)
     db.add_all(days)

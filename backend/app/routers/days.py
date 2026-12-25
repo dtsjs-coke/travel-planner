@@ -3,8 +3,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session
 
 from app.db import get_db
-from app.deps import require_session
-from app.models import Day, Trip
+from app.deps import get_trip_or_404, require_session
+from app.models import Day
 from app.schemas import DayCreate, DayRead, DayUpdate
 from app.services.trip_days import is_duplicate_day_error
 
@@ -30,9 +30,7 @@ def _commit_day(db: Session, day: Day) -> Day:
 
 @router.post("/api/trips/{trip_id}/days", response_model=DayRead, status_code=201)
 def create_day(trip_id: int, body: DayCreate, db: Session = Depends(get_db)):
-    trip = db.get(Trip, trip_id)
-    if not trip:
-        raise HTTPException(status_code=404, detail="Trip not found")
+    get_trip_or_404(db, trip_id)
     day = Day(trip_id=trip_id, date=body.date, label=body.label)
     db.add(day)
     return _commit_day(db, day)

@@ -1,6 +1,6 @@
 import datetime as dt
 
-from sqlalchemy import Column, ForeignKey, Integer, UniqueConstraint
+from sqlalchemy import BigInteger, Column, ForeignKey, Index, Integer, UniqueConstraint
 from sqlmodel import Field, SQLModel
 
 
@@ -53,6 +53,9 @@ class Trip(SQLModel, table=True):
     # 브라우저 저장이 아니라 DB에 둔다. NULL = 아직 안 적음. 길이 상한은 schemas.py
     # (`MAX_TRIP_TRAVEL_TIPS_LENGTH`)에서 입력 검증으로만 건다(컬럼 제약 없음 — 기존 notes와 같은 정책).
     travel_tips: str | None = None
+    # v2: 삭제 표시(30일 뒤 실제 삭제, ADR-0018)와 여행지 통화. `currency`는 정산 통화다.
+    deleted_at: dt.datetime | None = None
+    local_currency: str | None = None
     created_at: dt.datetime = Field(default_factory=dt.datetime.utcnow)
     updated_at: dt.datetime = Field(default_factory=dt.datetime.utcnow)
 
@@ -93,6 +96,10 @@ class ChecklistItem(SQLModel, table=True):
     )
     text: str
     is_checked: bool = False
+    deleted_at: dt.datetime | None = None
+    kind: str = Field(default="pack", sa_column_kwargs={"server_default": "pack"})  # "pack" | "todo"
+    due_date: dt.date | None = None
+    assignee_id: int | None = Field(default=None, foreign_key="person.id")  # NULL = "같이"
     created_at: dt.datetime = Field(default_factory=dt.datetime.utcnow)
 
 
@@ -152,5 +159,182 @@ class ItineraryItem(SQLModel, table=True):
     # 퇴화한다.
     paid_by: str | None = None
     url: str | None = None
+    deleted_at: dt.datetime | None = None
+    visited_at: dt.datetime | None = None
+    saved_place_id: int | None = Field(
+        default=None,
+        sa_column=Column(
+            Integer,
+            ForeignKey("saved_place.id", ondelete="SET NULL", name="fk_itinerary_item_saved_place"),
+            nullable=True,
+        ),
+    )
     created_at: dt.datetime = Field(default_factory=dt.datetime.utcnow)
     updated_at: dt.datetime = Field(default_factory=dt.datetime.utcnow)
+
+
+# --- v2: 사람, 통화, 고르는 목록, 지출, 관심 장소, 정보 모음 (ADR-0016/0018) --------
+# 컬럼 정의의 정본은 마이그레이션이다. 여기를 고치면 `alembic check`로 확인할 것.
+
+
+def _fk(target: str, *, ondelete: str | None = None, **column_kwargs) -> Column:
+    return Column(Integer, ForeignKey(target, ondelete=ondelete), **column_kwargs)
+
+
+class Person(SQLModel, table=True):
+    __table_args__ = (UniqueConstraint("member_key", name="uq_person_member_key"),)
+
+    id: int | None = Field(default=None, primary_key=True)
+    member_key: str | None = None  # 원래 두 사람만 "participant_1" / "participant_2"
+    name: str
+    archived_at: dt.datetime | None = None
+    created_at: dt.datetime = Field(default_factory=dt.datetime.utcnow)
+
+
+class TripParticipant(SQLModel, table=True):
+    __tablename__ = "trip_participant"
+
+    trip_id: int = Field(sa_column=_fk("trip.id", ondelete="CASCADE", primary_key=True))
+    person_id: int = Field(sa_column=_fk("person.id", primary_key=True))
+
+
+class Currency(SQLModel, table=True):
+    code: str = Field(primary_key=True)
+    name: str
+    symbol: str | None = None
+    decimals: int
+    is_builtin: bool = False
+    archived_at: dt.datetime | None = None
+    created_at: dt.datetime = Field(default_factory=dt.datetime.utcnow)
+
+
+class Choice(SQLModel, table=True):
+    __table_args__ = (UniqueConstraint("kind", "key", name="uq_choice_kind_key"),)
+
+    id: int | None = Field(default=None, primary_key=True)
+    kind: str  # "payment_method" | "expense_category" | "place_category"
+    key: str | None = None  # 기본 항목만
+    name: str
+    color: str | None = None
+    icon: str | None = None
+    sort_order: int = 0
+    archived_at: dt.datetime | None = None
+    created_at: dt.datetime = Field(default_factory=dt.datetime.utcnow)
+
+
+class Expense(SQLModel, table=True):
+    __table_args__ = (
+        UniqueConstraint("legacy_item_id", name="uq_expense_legacy_item_id"),
+        UniqueConstraint("client_id", name="uq_expense_client_id"),
+        Index("ix_expense_trip_id", "trip_id"),
+    )
+
+    id: int | None = Field(default=None, primary_key=True)
+    trip_id: int = Field(sa_column=_fk("trip.id", ondelete="CASCADE", nullable=False))
+    title: str
+    amount_minor: int = Field(sa_column=Column(BigInteger, nullable=False))
+    currency: str = Field(foreign_key="currency.code")
+    base_currency: str = Field(foreign_key="currency.code")
+    fx_rate: float | None = None  # 외화 1단위가 정산 통화로 얼마인지
+    fx_source: str  # "same" | "auto" | "manual" | "charged" | "none"
+    base_amount_minor: int | None = Field(default=None, sa_column=Column(BigInteger, nullable=True))
+    spent_on: dt.date
+    payer_id: int | None = Field(default=None, foreign_key="person.id")
+    payment_method_id: int | None = Field(default=None, foreign_key="choice.id")
+    category_id: int | None = Field(default=None, foreign_key="choice.id")
+    memo: str | None = None
+    itinerary_item_id: int | None = Field(
+        default=None, sa_column=_fk("itinerary_item.id", ondelete="SET NULL", nullable=True)
+    )
+    legacy_item_id: int | None = Field(
+        default=None, sa_column=_fk("itinerary_item.id", ondelete="SET NULL", nullable=True)
+    )
+    client_id: str | None = None
+    created_at: dt.datetime = Field(default_factory=dt.datetime.utcnow)
+    updated_at: dt.datetime = Field(default_factory=dt.datetime.utcnow)
+    deleted_at: dt.datetime | None = None
+
+
+class ExpenseShare(SQLModel, table=True):
+    __tablename__ = "expense_share"
+
+    expense_id: int = Field(sa_column=_fk("expense.id", ondelete="CASCADE", primary_key=True))
+    person_id: int = Field(sa_column=_fk("person.id", primary_key=True))
+
+
+class SavedPlace(SQLModel, table=True):
+    __tablename__ = "saved_place"
+    __table_args__ = (Index("ix_saved_place_trip_id", "trip_id"),)
+
+    id: int | None = Field(default=None, primary_key=True)
+    trip_id: int = Field(sa_column=_fk("trip.id", ondelete="CASCADE", nullable=False))
+    category_id: int = Field(foreign_key="choice.id")
+    title: str
+    source: str  # "google_places" | "link" | "map" | "manual"
+    place_id: str | None = None
+    address: str | None = None
+    place_category: str | None = None
+    region_name: str | None = None
+    lat: float | None = None
+    lng: float | None = None
+    url: str | None = None
+    memo: str | None = None
+    added_by_id: int | None = Field(default=None, foreign_key="person.id")
+    created_at: dt.datetime = Field(default_factory=dt.datetime.utcnow)
+    updated_at: dt.datetime = Field(default_factory=dt.datetime.utcnow)
+    deleted_at: dt.datetime | None = None
+
+
+class TripNote(SQLModel, table=True):
+    __tablename__ = "trip_note"
+    __table_args__ = (Index("ix_trip_note_trip_id", "trip_id"),)
+
+    id: int | None = Field(default=None, primary_key=True)
+    trip_id: int = Field(sa_column=_fk("trip.id", ondelete="CASCADE", nullable=False))
+    kind: str
+    title: str
+    body: str | None = None
+    url: str | None = None
+    is_pinned: bool = False
+    author_id: int | None = Field(default=None, foreign_key="person.id")
+    booking_date: dt.date | None = None
+    booking_time: dt.time | None = None
+    booking_code: str | None = None
+    created_at: dt.datetime = Field(default_factory=dt.datetime.utcnow)
+    updated_at: dt.datetime = Field(default_factory=dt.datetime.utcnow)
+    deleted_at: dt.datetime | None = None
+
+
+class TripNoteReply(SQLModel, table=True):
+    __tablename__ = "trip_note_reply"
+    __table_args__ = (Index("ix_trip_note_reply_note_id", "note_id"),)
+
+    id: int | None = Field(default=None, primary_key=True)
+    note_id: int = Field(sa_column=_fk("trip_note.id", ondelete="CASCADE", nullable=False))
+    text: str
+    author_id: int | None = Field(default=None, foreign_key="person.id")
+    created_at: dt.datetime = Field(default_factory=dt.datetime.utcnow)
+    deleted_at: dt.datetime | None = None
+
+
+class TripViewCode(SQLModel, table=True):
+    """여행 하나의 보기용 접속코드(ADR-0019). 행이 있으면 켜진 것이다.
+
+    `trip`의 열로 두지 않는다. 여행 응답과 기기 사본에 코드가 섞여 나가지 않게 하려는 것이다.
+    """
+
+    __tablename__ = "trip_view_code"
+    __table_args__ = (UniqueConstraint("code", name="uq_trip_view_code_code"),)
+
+    trip_id: int = Field(sa_column=_fk("trip.id", ondelete="CASCADE", primary_key=True))
+    code: str = Field(repr=False)
+    key: str = Field(repr=False)  # 코드를 바꿀 때마다 달라진다. 동행의 토큰에 넣어 확인한다.
+    created_at: dt.datetime = Field(default_factory=dt.datetime.utcnow)
+
+
+class ApiUsage(SQLModel, table=True):
+    __tablename__ = "api_usage"
+
+    day: dt.date = Field(primary_key=True)
+    feature: str = Field(primary_key=True)
+    count: int = 0

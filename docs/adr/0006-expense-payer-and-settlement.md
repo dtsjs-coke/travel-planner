@@ -2,6 +2,7 @@
 
 - **날짜**: 2026-09-10
 - **상태**: Accepted (참가자 이름의 저장/변경 방식은 [ADR-0007](0007-runtime-participant-names.md)이 대체)
+- **Superseded by [ADR-0016](0016-expense-people-and-settlement-v2.md)** (2026-12-24)
 - **작성**: senior-dev (오케스트레이터 위임)
 - **관계**: 기존 `ItineraryItem.cost_amount`/`cost_currency`, `Trip.currency` 컬럼(M1부터 있었으나
 

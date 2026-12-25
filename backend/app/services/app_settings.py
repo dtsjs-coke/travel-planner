@@ -16,7 +16,8 @@ from dataclasses import dataclass
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session
 
-from app.models import AppSettings
+from app.models import AppSettings, Person
+from app.services.people import member_people, name_taken
 from app.services.settlement import PARTICIPANT_1, PARTICIPANT_2, Participant
 
 # 싱글턴 행의 고정 PK. "설정은 하나뿐"을 코드가 아니라 기본키로 강제한다 —
@@ -52,16 +53,17 @@ class AppSettingsState:
     ai_translate_enabled: bool
 
 
-def _to_participants(row: AppSettings) -> list[Participant]:
-    return [
-        Participant(key=key, name=getattr(row, column))
-        for key, column in _KEY_TO_NAME_COLUMN.items()
-    ]
+def _current_names(row: AppSettings, members: list[Person]) -> dict[str, str]:
+    """슬롯 키 → 이름. 정본은 `person`이고 `app_settings` 컬럼은 되돌렸을 때를 위한 사본이다."""
+    names = {key: getattr(row, column) for key, column in _KEY_TO_NAME_COLUMN.items()}
+    names.update({p.member_key: p.name for p in members if p.member_key in names})
+    return names
 
 
-def _to_state(row: AppSettings) -> AppSettingsState:
+def _to_state(row: AppSettings, members: list[Person]) -> AppSettingsState:
+    names = _current_names(row, members)
     return AppSettingsState(
-        participants=_to_participants(row),
+        participants=[Participant(key=key, name=name) for key, name in names.items()],
         **{column: getattr(row, column) for column in _FLAG_COLUMNS},
     )
 
@@ -73,7 +75,8 @@ def load_app_settings(db: Session) -> AppSettingsState:
     불리는데, 조회가 조용히 INSERT를 하면 읽기 요청이 쓰기 트랜잭션이 되고 동시 조회 두 건이
     PK 충돌로 500이 될 수 있다. 행은 실제로 값을 바꿀 때(`update_app_settings`)만 만든다.
     """
-    return _to_state(db.get(AppSettings, SETTINGS_ROW_ID) or AppSettings())
+    row = db.get(AppSettings, SETTINGS_ROW_ID) or AppSettings()
+    return _to_state(row, member_people(db))
 
 
 def load_participants(db: Session) -> list[Participant]:
@@ -118,14 +121,19 @@ def update_app_settings(
     건 아니지만("희경이 희경에게 5,000원 송금") 화면이 무의미해지고, 사용자가 의도했을 리 없다.
     """
     row = _get_or_create_row(db)
+    members = member_people(db)
 
     # 부분 갱신을 "적용한 결과"를 먼저 만들어서 검사한 뒤에 반영한다. 컬럼을 하나씩 바꿔가며
     # 검사하면 순서에 따라 통과/거부가 갈린다(예: 두 이름을 서로 맞바꾸는 요청).
-    resulting = {key: getattr(row, column) for key, column in _KEY_TO_NAME_COLUMN.items()}
-    resulting.update(participants)
+    current = _current_names(row, members)
+    resulting = {**current, **participants}
 
-    if len(set(resulting.values())) != len(resulting):
+    if len({name.casefold() for name in resulting.values()}) != len(resulting):
         raise DuplicateParticipantNameError("participant names must be different from each other")
+    member_ids = tuple(p.id for p in members)
+    for key, name in participants.items():
+        if name != current[key] and name_taken(db, name, exclude_ids=member_ids):
+            raise DuplicateParticipantNameError("another person already uses that name")
 
     requested_flags = {
         "route_sort_enabled": route_sort_enabled,
@@ -136,20 +144,40 @@ def update_app_settings(
         for column in _FLAG_COLUMNS
     }
 
-    names_unchanged = all(
+    names_unchanged = resulting == current and all(
         getattr(row, column) == resulting[key] for key, column in _KEY_TO_NAME_COLUMN.items()
     )
     flags_unchanged = all(getattr(row, column) == resulting_flags[column] for column in _FLAG_COLUMNS)
     if names_unchanged and flags_unchanged:
         # 바뀐 게 없으면 쓰지 않는다(빈 PATCH도 여기로 온다). 200 + 현재 값.
-        return _to_state(row)
+        return _to_state(row, members)
 
     for key, column in _KEY_TO_NAME_COLUMN.items():
         setattr(row, column, resulting[key])
+    for person in members:
+        if person.member_key in resulting:
+            person.name = resulting[person.member_key]
+            db.add(person)
     for column, value in resulting_flags.items():
         setattr(row, column, value)
     row.updated_at = dt.datetime.utcnow()
     db.add(row)
     db.commit()
     db.refresh(row)
-    return _to_state(row)
+    return _to_state(row, member_people(db))
+
+
+def mirror_member_name(db: Session, member_key: str, name: str) -> None:
+    """`PATCH /api/people/{id}`로 두 사람 이름을 바꿀 때 사본 컬럼도 맞춘다. 커밋은 호출자가 한다."""
+    column = _KEY_TO_NAME_COLUMN.get(member_key)
+    if column is None:
+        return
+    row = db.get(AppSettings, SETTINGS_ROW_ID)
+    if row is None:
+        row = AppSettings(id=SETTINGS_ROW_ID)
+        for person in member_people(db):
+            if person.member_key in _KEY_TO_NAME_COLUMN:
+                setattr(row, _KEY_TO_NAME_COLUMN[person.member_key], person.name)
+    setattr(row, column, name)
+    row.updated_at = dt.datetime.utcnow()
+    db.add(row)

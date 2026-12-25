@@ -248,7 +248,10 @@ def _load_items_by_day(db: Session, day_ids: Iterable[int]) -> dict[int, list[It
         return {}
     rows = db.exec(
         select(ItineraryItem)
-        .where(ItineraryItem.day_id.in_(ids))  # type: ignore[attr-defined]
+        .where(
+            ItineraryItem.day_id.in_(ids),  # type: ignore[attr-defined]
+            ItineraryItem.deleted_at.is_(None),  # type: ignore[union-attr]
+        )
         .order_by(ItineraryItem.position, ItineraryItem.id)
     ).all()
     grouped: dict[int, list[ItineraryItem]] = defaultdict(list)

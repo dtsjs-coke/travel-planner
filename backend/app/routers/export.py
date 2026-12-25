@@ -8,15 +8,17 @@
 from collections import defaultdict
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, Response
 from sqlmodel import Session, select
 
+from app.auth import get_access
 from app.db import get_db
-from app.deps import require_session
+from app.deps import get_viewable_trip
 from app.models import Day, ItineraryItem, Trip
 from app.services.ics_export import IcsDay, IcsItem, build_calendar, ics_filename
 
-router = APIRouter(tags=["export"], dependencies=[Depends(require_session)])
+# 동행에게도 여는 라우터(ADR-0019). 편집자만 쓰는 API는 여기에 더하지 않는다.
+viewer_router = APIRouter(tags=["export"], dependencies=[Depends(get_access)])
 
 
 def _content_disposition(filename: str, trip_id: int) -> str:
@@ -29,12 +31,12 @@ def _content_disposition(filename: str, trip_id: int) -> str:
     return f"attachment; filename=\"{ascii_fallback}\"; filename*=UTF-8''{quote(filename, safe='')}"
 
 
-@router.get(
+@viewer_router.get(
     "/api/trips/{trip_id}/export.ics",
     response_class=Response,
     responses={200: {"content": {"text/calendar": {}}, "description": "iCalendar 파일"}},
 )
-def export_trip_ics(trip_id: int, db: Session = Depends(get_db)):
+def export_trip_ics(trip: Trip = Depends(get_viewable_trip), db: Session = Depends(get_db)):
     """여행 전체 일정을 `.ics` 파일로 내려준다. 저장하지 않고 매 요청마다 생성한다.
 
     일정이 하나도 없어도 200이며 VEVENT가 0개인 빈 달력을 준다(ADR-0008).
@@ -44,10 +46,7 @@ def export_trip_ics(trip_id: int, db: Session = Depends(get_db)):
     덕에 same-origin GET이라 세션 쿠키가 자동으로 실리고, 로컬(5173→8000)은 크로스 오리진이지만
     링크 클릭은 최상위 내비게이션이라 `SameSite=Lax` 쿠키도 실린다.
     """
-    trip = db.get(Trip, trip_id)
-    if not trip:
-        raise HTTPException(status_code=404, detail="Trip not found")
-
+    trip_id = trip.id
     days = db.exec(
         select(Day).where(Day.trip_id == trip_id).order_by(Day.sort_order, Day.date)
     ).all()
@@ -57,7 +56,10 @@ def export_trip_ics(trip_id: int, db: Session = Depends(get_db)):
         # Day별로 따로 조회하지 않고 한 번에 읽는다(Day 수가 최대 180이라 N+1이 실제로 아프다).
         items = db.exec(
             select(ItineraryItem)
-            .where(ItineraryItem.day_id.in_([day.id for day in days]))
+            .where(
+                ItineraryItem.day_id.in_([day.id for day in days]),
+                ItineraryItem.deleted_at.is_(None),
+            )
             .order_by(ItineraryItem.day_id, ItineraryItem.position)
         ).all()
 

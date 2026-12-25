@@ -5,17 +5,25 @@ from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
+from app.auth import Access, get_access
 from app.db import get_db
-from app.deps import require_session
-from app.models import Day, ItineraryItem, Trip
+from app.deps import get_trip_or_404, require_session
+from app.errors import ApiError
+from app.models import Day, Expense, ItineraryItem, Trip, TripParticipant
 from app.schemas import (
     OutOfRangeDayRead,
+    TripCopyRequest,
     TripCreate,
     TripDetailRead,
-    TripRead,
+    TripListRead,
     TripUpdate,
     TripUpdateResult,
 )
+from app.services.currencies import check_currency, normalize_code
+from app.services.day_shift import shift_days_keep_order
+from app.services.people import add_default_participants, check_person
+from app.services.trash import purge_expired
+from app.services.trip_copy import copy_trip
 from app.services.trip_days import (
     MAX_TRIP_TOTAL_DAYS,
     build_days_for_range,
@@ -25,18 +33,53 @@ from app.services.trip_days import (
 )
 
 router = APIRouter(prefix="/api/trips", tags=["trips"], dependencies=[Depends(require_session)])
+# 동행에게도 여는 라우터(ADR-0019). 편집자만 쓰는 API는 여기에 더하지 않는다.
+viewer_router = APIRouter(prefix="/api/trips", tags=["trips"], dependencies=[Depends(get_access)])
+
+_DAYS_CHANGED_DETAIL = "another request just changed this trip's days; refresh and try again"
 
 
-@router.get("", response_model=list[TripRead])
-def list_trips(db: Session = Depends(get_db)):
-    return db.exec(select(Trip).order_by(Trip.start_date)).all()
+@viewer_router.get("", response_model=list[TripListRead])
+def list_trips(access: Access = Depends(get_access), db: Session = Depends(get_db)):
+    """여행 수와 상관없이 쿼리 3번(동행은 확인까지 4번). 동행에게는 볼 수 있는 여행만 준다."""
+    query = select(Trip).where(Trip.deleted_at.is_(None)).order_by(Trip.start_date)
+    if not access.can_edit:
+        query = query.where(Trip.id.in_(access.trip_ids))
+    trips = db.exec(query).all()
+    day_counts = dict(db.exec(select(Day.trip_id, func.count(Day.id)).group_by(Day.trip_id)).all())
+    place_counts = dict(
+        db.exec(
+            select(Day.trip_id, func.count(ItineraryItem.id))
+            .join(ItineraryItem, ItineraryItem.day_id == Day.id)
+            .where(ItineraryItem.deleted_at.is_(None))
+            .group_by(Day.trip_id)
+        ).all()
+    )
+    return [
+        TripListRead(
+            **trip.model_dump(),
+            day_count=day_counts.get(trip.id, 0),
+            place_count=place_counts.get(trip.id, 0),
+        )
+        for trip in trips
+    ]
 
 
 @router.post("", response_model=TripDetailRead, status_code=201)
 def create_trip(body: TripCreate, db: Session = Depends(get_db)):
-    trip = Trip(**body.model_dump())
+    check_currency(db, body.currency, "currency")
+    check_currency(db, body.local_currency, "local_currency")
+    members = sorted(set(body.participant_ids or []))
+    for person_id in members:
+        check_person(db, person_id, "participant_ids")
+
+    trip = Trip(**body.model_dump(exclude={"participant_ids"}))
     db.add(trip)
     db.flush()  # trip.id 확보 (아직 커밋 전 — Day 생성까지 같은 트랜잭션으로 묶는다)
+    if members:
+        db.add_all(TripParticipant(trip_id=trip.id, person_id=person_id) for person_id in members)
+    else:
+        add_default_participants(db, trip.id)
 
     days = []
     if trip.start_date and trip.end_date:
@@ -56,19 +99,21 @@ def create_trip(body: TripCreate, db: Session = Depends(get_db)):
 
 @router.get("/{trip_id}", response_model=TripDetailRead)
 def get_trip(trip_id: int, db: Session = Depends(get_db)):
-    trip = db.get(Trip, trip_id)
-    if not trip:
-        raise HTTPException(status_code=404, detail="Trip not found")
+    trip = get_trip_or_404(db, trip_id)
     days = db.exec(select(Day).where(Day.trip_id == trip_id).order_by(Day.sort_order, Day.date)).all()
     return TripDetailRead(**trip.model_dump(), days=days)
 
 
 @router.patch("/{trip_id}", response_model=TripUpdateResult)
 def update_trip(trip_id: int, body: TripUpdate, db: Session = Depends(get_db)):
-    trip = db.get(Trip, trip_id)
-    if not trip:
-        raise HTTPException(status_code=404, detail="Trip not found")
+    trip = get_trip_or_404(db, trip_id)
     patch = body.model_dump(exclude_unset=True)
+    patch.pop("day_shift", None)
+    keep_order = body.day_shift == "keep_order" and ("start_date" in patch or "end_date" in patch)
+    if keep_order:
+        # 옛 시작일이 옮기는 기준이라, 겹친 요청이 낡은 값을 읽지 않도록 여행 행을 잠그고 다시 읽는다.
+        db.refresh(trip, with_for_update=True)
+    old_start, old_end = trip.start_date, trip.end_date
 
     # 부분 업데이트라 요청에 한쪽 날짜만 올 수 있다 — 보내지 않은 필드는 DB의 기존 값을 쓴다.
     # (명시적으로 null을 보낸 경우는 patch에 들어있으므로 "지우기"로 그대로 반영된다.)
@@ -80,6 +125,17 @@ def update_trip(trip_id: int, body: TripUpdate, db: Session = Depends(get_db)):
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
+
+    # 정산 금액은 지출마다 이 통화로 고정돼 있다(ADR-0016). 지운 지출도 되돌릴 수 있어 함께 센다.
+    if "currency" in patch and patch["currency"] != normalize_code(trip.currency):
+        if db.exec(select(Expense.id).where(Expense.trip_id == trip_id).limit(1)).first() is not None:
+            raise ApiError(409, "currency_in_use", "trip with expenses cannot change its currency")
+
+    # 통화는 바뀔 때만 목록에서 확인한다.
+    if "currency" in patch and patch["currency"] != normalize_code(trip.currency):
+        check_currency(db, patch["currency"], "currency")
+    if patch.get("local_currency") != trip.local_currency:
+        check_currency(db, patch.get("local_currency"), "local_currency")
 
     for field_name, value in patch.items():
         setattr(trip, field_name, value)
@@ -93,7 +149,16 @@ def update_trip(trip_id: int, body: TripUpdate, db: Session = Depends(get_db)):
     # 두 날짜가 다 있을 때만 동기화하는 것은 create_trip / validate_date_range와 같은 기준이다.
     added: list[Day] = []
     out_of_range: list[Day] = []
-    if ("start_date" in patch or "end_date" in patch) and trip.start_date and trip.end_date:
+    moves_dates = ("start_date" in patch or "end_date" in patch) and trip.start_date and trip.end_date
+    if moves_dates and keep_order:
+        try:
+            added, out_of_range = shift_days_keep_order(db, trip, old_start, old_end)
+        except IntegrityError as exc:
+            db.rollback()
+            if not is_duplicate_day_error(exc):
+                raise
+            raise HTTPException(status_code=409, detail=_DAYS_CHANGED_DETAIL) from exc
+    elif moves_dates:
         existing = db.exec(
             select(Day).where(Day.trip_id == trip_id).order_by(Day.sort_order, Day.date)
         ).all()
@@ -123,7 +188,10 @@ def update_trip(trip_id: int, body: TripUpdate, db: Session = Depends(get_db)):
             day_id: count
             for day_id, count in db.exec(
                 select(ItineraryItem.day_id, func.count(ItineraryItem.id))
-                .where(ItineraryItem.day_id.in_([day.id for day in out_of_range]))
+                .where(
+                    ItineraryItem.day_id.in_([day.id for day in out_of_range]),
+                    ItineraryItem.deleted_at.is_(None),
+                )
                 .group_by(ItineraryItem.day_id)
             ).all()
         }
@@ -141,13 +209,7 @@ def update_trip(trip_id: int, body: TripUpdate, db: Session = Depends(get_db)):
         db.rollback()
         if not is_duplicate_day_error(exc):
             raise
-        raise HTTPException(
-            status_code=409,
-            detail=(
-                "another request just changed this trip's days; "
-                "refresh and try again"
-            ),
-        ) from exc
+        raise HTTPException(status_code=409, detail=_DAYS_CHANGED_DETAIL) from exc
     db.refresh(trip)
 
     days = db.exec(
@@ -174,5 +236,32 @@ def delete_trip(trip_id: int, db: Session = Depends(get_db)):
     trip = db.get(Trip, trip_id)
     if not trip:
         raise HTTPException(status_code=404, detail="Trip not found")
-    db.delete(trip)
+    if trip.deleted_at is not None:
+        return
+    trip.deleted_at = dt.datetime.utcnow()
+    db.add(trip)
+    purge_expired(db)
     db.commit()
+
+
+@router.post("/{trip_id}/restore", response_model=TripDetailRead)
+def restore_trip(trip_id: int, db: Session = Depends(get_db)):
+    trip = db.get(Trip, trip_id)
+    if not trip:
+        raise HTTPException(status_code=404, detail="Trip not found")
+    if trip.deleted_at is not None:
+        trip.deleted_at = None
+        db.add(trip)
+        db.commit()
+    return get_trip(trip_id, db)
+
+
+@router.post("/{trip_id}/copy", response_model=TripDetailRead, status_code=201)
+def copy_existing_trip(trip_id: int, body: TripCopyRequest, db: Session = Depends(get_db)):
+    """지난 여행 복사. 한 트랜잭션이다."""
+    source = get_trip_or_404(db, trip_id)
+    trip = copy_trip(
+        db, source, name=body.name, start_date=body.start_date, include=body.include
+    )
+    db.commit()
+    return get_trip(trip.id, db)

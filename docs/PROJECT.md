@@ -1,6 +1,8 @@
 # Travel Planner — Project Notes
 
 ## Status / Current Milestone
+**2026-12-25 — v2 전면 개편 구현 완료, QA 3차와 재검증 통과(미커밋·미배포).** 접속코드 입력은 유지하고, 두 사람이 아닌 여행자는 여행별 보기용 코드로 보기만 하며([ADR-0019](adr/0019-trip-view-code.md)), 화면·서버를 새로 만들었다. 여행 하나가 한 화면(일정·지도·준비·지출)이고, 주변 명소 찾기, 정보 모음, 여러 사람·통화의 지출과 정산, 되돌리기, 오프라인 읽기를 더했다. 정본: 요구사항 [`requirements-v2`](proposals/2026-12-24_requirements-v2.md), 화면 [`design-spec-v2`](proposals/2026-12-24_design-spec-v2.md), 서버 [`v2-backend-spec`](plans/2026-12-24_v2-backend-spec.md), ADR-0016~0018. 배포 순서와 되돌리는 법은 `logs/2026-12-24.md`의 "배포 때 지킬 것". 아래 기록에 나오는 옛 화면(`DayEditor*`, `TripGuidePage`, `ToolsPage`, `components/guide`, `components/tools`)과 dnd-kit은 지워졌다.
+
 **2026-10-21 — 여행 가이드 프론트 구현 완료(ui-dev), QA/브라우저 확인 대기.** `/trips/:tripId/guide`(routes/TripGuidePage.tsx + components/guide/* + lib/guideColors.ts·guideData.ts): Day 칩/필수 명소만/Day 메타 카드/장소 카드 사이드바 + Day색 마커·경로선·InfoWindow·fitBounds·전체 조망·일반/위성(hybrid)·범례 지도, 모바일 리스트/지도 탭(지도 탭 아니면 GuideMap 언마운트), 일정 요약표·팁·메모(보기+편집) 모달. Day 편집 화면에는 헤더 `🗺️ 가이드` 링크, 상세 모달 `★ 필수 방문` 체크박스, 카드 제목 앞 빨간 ★만 추가. `npm run build` 통과, `npm run lint` 신규 경고 0(기존 3건). 브라우저 실기 점검은 사용자 확인 필요(상세는 `logs/2026-10-21.md`).
 
 **2026-10-21 — 신규 페이지 "여행 가이드"(`/trips/:tripId/guide`, 읽기 전용) 설계 + 백엔드 완료(senior-dev), 프론트는 ui-dev 후속.** 바탕화면 `portugal_travel_planner_interactive_map.html`의 구조(Day 칩 + 장소 카드 리스트 / Day별 색 마커·경로선 지도, 일정 요약표·팁 모달, 필수 명소만 필터, 일반/위성 전환)를 기존 데이터로 재현한다. DB는 2칸만 추가: `itinerary_item.is_must_visit`(bool NOT NULL 기본 false, 기존 `PATCH /api/items/{id}`로 토글 — null 422) + `trip.travel_tips`(nullable 텍스트, 5000자 상한은 입력 검증, 기존 `PATCH /api/trips/{id}`). 근거와 대안(브라우저 저장/별도 테이블/태그/체크리스트 재사용 기각)은 [ADR-0015](adr/0015-travel-guide-page-must-visit-and-tips.md). 마이그레이션 `b7d3e9a41c06`(로컬 `dev.db` 적용 + 왕복 검증, 운영은 Render 시작 명령으로 배포 시 자동 적용). TestClient 34개 체크 통과(임시 DB 복사본, 외부 호출 차단). 프론트 타입/API 래퍼만 맞춰둠(화면 변화 없음). ui-dev 명세는 `logs/2026-10-21.md`.
@@ -94,7 +96,7 @@
 > 2026-09-09부터 되돌리기 어려운 결정은 [`docs/adr/`](adr/)에 번호를 매겨 개별 파일로 남기고, 여기에는 요약 + 링크만 둔다. 그 이전 결정들은 아래에 인라인으로 그대로 유지한다.
 
 - 백엔드: FastAPI + SQLModel + Alembic, Postgres(Neon)
-- 프론트엔드: React + Vite + Tailwind CSS v4 + React Query + dnd-kit + @vis.gl/react-google-maps
+- 프론트엔드: React + Vite + Tailwind CSS v4 + React Query + @vis.gl/react-google-maps (dnd-kit은 v2에서 뺌: 순서는 위·아래 단추로 바꾼다)
 - 인증: 개별 계정 없이 공유 비밀번호(passcode) 1개 → 서명된 쿠키 세션
 - 호스팅: Vercel(프론트) / Render 무료(백엔드) / Neon 무료(DB) — 각 도구의 목적/선택 이유/실제 등록 과정/트러블슈팅은 [`docs/infra/`](infra/) 참고: [neon.md](infra/neon.md), [render.md](infra/render.md), [vercel.md](infra/vercel.md)
 - **Day 자동 생성은 별도 bulk 엔드포인트 대신 `POST /api/trips` 안에서 처리** (2026-09-07 결정). 후보는 (a) `POST /api/trips/{id}/days/bulk` 신설, (b) 프론트에서 단건 API를 날짜 수만큼 반복 호출, (c) 트립 생성이 Day까지 같이 만들기. **(c) 선택** — 이유: ① 프론트가 왕복 1회로 끝나고 부분 실패(트립은 생겼는데 Day는 일부만) 상태가 원천적으로 없음(단일 트랜잭션), ② (b)는 N번 호출 중 실패 시 프론트가 보상 로직을 떠안아야 함, ③ (a)는 지금 호출할 곳이 트립 생성 한 군데뿐이라 엔드포인트만 늘어남. 대신 날짜 범위 → Day 변환 규칙 자체는 `app/services/trip_days.py`로 빼놨으므로, 나중에 (a)가 실제로 필요해지면(예: 기간 PATCH 동기화) 라우터만 추가하면 됨. 안전장치로 여행 1건의 최대 기간을 90일(`MAX_TRIP_DAYS`)로 제한 — 연도 오타 하나로 수천 행이 생겨 무료 티어 DB를 먹는 사고 방지.
@@ -135,7 +137,7 @@
 - `GEMINI_THINKING_BUDGET` — 기본 `-1`(요청에서 필드를 생략 → 모델 기본값). `gemini-3.6-flash`는 **0을 400 INVALID_ARGUMENT로 거부**하고 512 같은 양수는 받는다(실호출 확인). 지연을 더 줄여야 하면 낮은 양수를 준다.
 
 ### frontend/.env
-- `VITE_API_BASE_URL` — 백엔드 API 기본 URL. **로컬**: `http://localhost:8000`. **Vercel(프로덕션)**: 빈 문자열 — `frontend/vercel.json`의 `/api/*` rewrite가 Render로 프록시해주므로 상대경로로 호출해야 same-origin이 되어 크로스 도메인 쿠키 차단 문제(삼성 인터넷 등)를 피할 수 있음.
+- `VITE_API_BASE_URL` — 백엔드 API 기본 URL. **로컬**: `http://localhost:8000`. **Vercel(프로덕션)**: 빈 문자열 — `frontend/vercel.json`의 `/api/*` rewrite가 Render로 프록시해주므로 상대경로로 호출해야 same-origin이 되어 크로스 도메인 쿠키 차단 문제(삼성 인터넷 등)를 피할 수 있음. **v2부터 운영 빌드는 이 값을 무시하고 항상 같은 주소의 `/api`를 쓴다**(`src/api/client.ts`).
 - `VITE_GOOGLE_MAPS_BROWSER_KEY` — Maps JS SDK용 브라우저 키 (리퍼러 제한 필수)
 - `VITE_GOOGLE_MAPS_MAP_ID` — Advanced Marker 렌더링에 필요한 Map ID (Raster 타입). 비밀값 아님 — 브라우저 번들에 그대로 노출되는 공개 식별자.
 
@@ -150,7 +152,7 @@
 - **(예방용) 나중에 CSP(Content-Security-Policy)를 도입하면 여행 도구함이 조용히 죽는다**: 도구함은 브라우저가 `open.er-api.com`, `geocoding-api.open-meteo.com`, `api.open-meteo.com`을 직접 호출한다(ADR-0014). CSP 헤더를 추가할 때는 이 세 도메인을 `connect-src`에 반드시 넣을 것. 또한 이 호출에 `apiClient`(axios, `withCredentials: true`)를 쓰면 `ACAO: *` + credentials 조합이라 브라우저가 CORS로 거부한다 — plain `fetch`를 쓸 것.
 
 ## Known Issues (미해결, 낮은 우선순위)
-- **삼성 인터넷 브라우저에서 로그인 후 여행 목록이 안 보이고 추가 버튼도 안 먹음** (크롬, 카카오톡 인앱 브라우저는 정상). 추정 원인: 프론트(`vercel.app`)·백엔드(`onrender.com`)가 다른 도메인이라 세션 쿠키가 크로스 사이트 쿠키로 보였고, 삼성 인터넷의 기본 트래킹 방지 기능이 차단하는 것으로 의심. **시도한 해결책이 효과 없었음**: `frontend/vercel.json`에 `/api/*` → Render 프록시 rewrite 추가 + `VITE_API_BASE_URL`을 빈 문자열로(같은 도메인화 시도) 했지만 재현됨. 정확한 원인 미확정. 사용자 판단으로 우선순위 낮춰 보류 — 크롬으로 정상 사용 가능하니 당장 막힌 건 아님. 나중에 재조사할 경우: 삼성 인터넷 개발자 옵션 활성화 후 실제 네트워크 요청이 프록시 경로(`vercel.app/api/...`)로 가는지, Set-Cookie 헤더가 응답에 실제로 붙어오는지부터 확인할 것.
+- **삼성 인터넷 브라우저에서 로그인 후 여행 목록이 안 보이고 추가 버튼도 안 먹음** (크롬, 카카오톡 인앱 브라우저는 정상). 추정 원인: 프론트(`vercel.app`)·백엔드(`onrender.com`)가 다른 도메인이라 세션 쿠키가 크로스 사이트 쿠키로 보였고, 삼성 인터넷의 기본 트래킹 방지 기능이 차단하는 것으로 의심. **시도한 해결책이 효과 없었음**: `frontend/vercel.json`에 `/api/*` → Render 프록시 rewrite 추가 + `VITE_API_BASE_URL`을 빈 문자열로(같은 도메인화 시도) 했지만 재현됨. 정확한 원인 미확정. 사용자 판단으로 우선순위 낮춰 보류 — 크롬으로 정상 사용 가능하니 당장 막힌 건 아님. 나중에 재조사할 경우: 삼성 인터넷 개발자 옵션 활성화 후 실제 네트워크 요청이 프록시 경로(`vercel.app/api/...`)로 가는지, Set-Cookie 헤더가 응답에 실제로 붙어오는지부터 확인할 것. **2026-12-24 확인**: 배포된 번들이 `/api`가 아니라 Render 주소로 직접 접속하고 있어 쿠키 차단이 원인일 수 있다. v2에서 같은 주소로 고정했으니 배포 뒤 다시 확인한다.
 
 ## Known Free-Tier Caveats
 - Render 백엔드: 15분 무활동 시 슬립, 재기동에 30~50초 소요 (필요 시 uptime pinger로 완화)
@@ -213,6 +215,7 @@
 - 2026-09-30: 위 항목 **프론트 완료(ui-dev)** — `/tools`(탭 7종: 환율/날씨/시차/단위/회화/긴급/AI 번역, `?tab=`·`?trip=` 반영), 무료 API는 plain `fetch` + localStorage 캐시(오프라인 폴백 배지), 설정 모달에 "AI 번역 (유료 · Gemini)" 토글, 여행 목록·여행 상세 헤더 "도구함" 진입점, `errorMessages.ts` 번역 문구 추가 + Gemini 미설정 문구 일반화. 신규 의존성 없음. 정적 데이터(회화·긴급정보)는 qa-reviewer 교차 확인 필요. 상세 `logs/2026-09-30.md`.
 - 2026-10-21: 신규 페이지 **"여행 가이드" 설계 + 백엔드 완료(senior-dev)** — `is_must_visit`/`travel_tips` 컬럼 + 마이그레이션 `b7d3e9a41c06`(로컬 적용·왕복 검증), 기존 PATCH 2개 확장, TestClient 34개 체크 통과. [ADR-0015](adr/0015-travel-guide-page-must-visit-and-tips.md). 프론트는 ui-dev 후속(명세 `logs/2026-10-21.md`).
 - 2026-10-21: **여행 가이드 프론트 구현 완료(ui-dev)** — `/trips/:tripId/guide` 페이지(사이드바+Day색 지도, 요약표/팁 모달, 모바일 탭), 상세 모달 ★ 필수 방문 토글, 카드 ★, Day 편집 헤더 가이드 링크, `travel_tips` 에러 매핑. build/lint 통과, 브라우저 점검은 사용자 확인 필요.
+- 2026-12-24: 전면 개선안 + 눌러보는 샘플 HTML 작성(QA 2회). 구현은 사용자 결정 후.
 
 ## Notes for Next Session
 - SQLModel 사용 시 Alembic `script.py.mako`에 `import sqlmodel`을 반드시 추가해야 autogenerate가 만든 마이그레이션이 실행됨 (이미 반영됨, 새 마이그레이션 생성 시 자동 포함).

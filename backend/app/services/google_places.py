@@ -157,9 +157,13 @@ async def search_nearby(
     lat: float,
     lng: float,
     *,
-    included_types: list[str],
+    included_types: list[str] | None = None,
     radius_m: float = 5_000.0,
     language_code: str | None = None,
+    included_primary_types: list[str] | None = None,
+    excluded_types: list[str] | None = None,
+    excluded_primary_types: list[str] | None = None,
+    max_results: int | None = None,
 ) -> list[dict]:
     """좌표 주변의 특정 유형 장소를 **인기도 순**으로 검색한다.
 
@@ -171,8 +175,9 @@ async def search_nearby(
     괜찮은 숙소"다. 반경 상한은 searchNearby도 50km다.
     `language_code`는 `search_places()`와 같은 이유로 호출자가 지정한다.
     """
+    # 새 선택 인자를 안 주면 요청 본문은 AI 추천이 쓰던 것과 같다.
     payload: dict = {
-        "includedTypes": included_types,
+        **({} if included_types is None else {"includedTypes": included_types}),
         "rankPreference": "POPULARITY",
         "locationRestriction": {
             "circle": {
@@ -183,6 +188,14 @@ async def search_nearby(
     }
     if language_code:
         payload["languageCode"] = language_code
+    if included_primary_types is not None:
+        payload["includedPrimaryTypes"] = included_primary_types
+    if excluded_types is not None:
+        payload["excludedTypes"] = excluded_types
+    if excluded_primary_types is not None:
+        payload["excludedPrimaryTypes"] = excluded_primary_types
+    if max_results is not None:
+        payload["maxResultCount"] = max_results
 
     async with httpx.AsyncClient() as client:
         response = await client.post(

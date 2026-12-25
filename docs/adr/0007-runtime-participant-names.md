@@ -2,6 +2,7 @@
 
 - **날짜**: 2026-09-11
 - **상태**: Accepted
+- **일부 Superseded by [ADR-0016](0016-expense-people-and-settlement-v2.md)** (2026-12-24): 참가자 이름과 `paid_by` 부분만. `app_settings` 테이블과 기능 토글 결정은 유효
 - **작성**: senior-dev (오케스트레이터 위임)
 - **관계**: [ADR-0006](0006-expense-payer-and-settlement.md)의 결정 1·2(참가자 이름을 코드 상수로 두고
   `paid_by`에 표시 이름 문자열을 저장)를 **대체한다**. ADR-0006의 나머지 결정(정산 계산 방식, 명시적 null

@@ -20,8 +20,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlmodel import Session
 
 from app.db import get_db
-from app.deps import require_session
-from app.models import Trip
+from app.deps import get_trip_or_404, require_session
 from app.schemas import SortItineraryRequest, SortItineraryResultRead
 from app.services.app_settings import load_app_settings
 from app.services.itinerary_sort import InvalidDaySelectionError, sort_trip_itinerary
@@ -79,9 +78,7 @@ def sort_itinerary(trip_id: int, body: SortItineraryRequest, db: Session = Depen
     with _sort_lock:
         _require_feature_enabled(db)
 
-        trip = db.get(Trip, trip_id)
-        if not trip:
-            raise HTTPException(status_code=404, detail="Trip not found")
+        trip = get_trip_or_404(db, trip_id)
 
         try:
             result = sort_trip_itinerary(

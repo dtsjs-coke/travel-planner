@@ -1,9 +1,17 @@
 import datetime as dt
 import math
 import re
-from typing import Literal
+from decimal import Decimal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    PlainSerializer,
+    field_validator,
+    model_validator,
+)
 
 from app.services.route_order import ORDER_STYLES, STYLE_NEAREST
 from app.services.settlement import PARTICIPANT_KEYS
@@ -125,6 +133,25 @@ def _normalize_cost_currency(value: str | None) -> str | None:
     return stripped or None
 
 
+def _normalize_trip_currency(value: str | None) -> str:
+    """여행의 정산 통화. 비우거나 null로 만들 수 없다. 목록에 있는지는 라우터가 확인한다."""
+    code = _normalize_cost_currency(value)
+    if code is None:
+        raise ValueError("currency must not be empty")
+    return code
+
+
+def _utc_text(value: dt.datetime) -> str:
+    return value.isoformat(timespec="milliseconds") + "Z"
+
+
+# DB의 시각은 시간대 없는 UTC다. 그대로 내보내면 브라우저의 `new Date()`가 현지 시각으로 읽어
+# 한국에서 9시간 어긋나므로 응답에는 `Z`를 붙인다. 시각을 내보내는 칸은 모두 이 타입을 쓴다.
+UtcDateTime = Annotated[
+    dt.datetime, PlainSerializer(_utc_text, return_type=str, when_used="json")
+]
+
+
 class ORMModel(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -135,6 +162,18 @@ class TripCreate(BaseModel):
     start_date: dt.date | None = None
     end_date: dt.date | None = None
     currency: str = "KRW"
+    local_currency: str | None = None  # 여행지 통화
+    participant_ids: list[int] | None = Field(default=None, min_length=1, max_length=100)
+
+    @field_validator("currency")
+    @classmethod
+    def _validate_currency(cls, value: str) -> str:
+        return _normalize_trip_currency(value)
+
+    @field_validator("local_currency")
+    @classmethod
+    def _validate_local_currency(cls, value: str | None) -> str | None:
+        return _normalize_cost_currency(value)
 
     @field_validator("name")
     @classmethod
@@ -162,6 +201,20 @@ class TripUpdate(BaseModel):
     # 지금 호출할 곳이 없는 입력 경로를 늘리지 않는다. (pydantic 기본 설정상 POST에 실어 보내도
     # 422가 아니라 조용히 무시된다.)
     travel_tips: str | None = None
+    local_currency: str | None = None
+    # 날짜를 옮길 때 일정을 어떻게 둘지. `keep_dates`: 날짜에 그대로(기본),
+    # `keep_order`: 1일차부터 차례로 새 날짜에(`services/day_shift.py`).
+    day_shift: Literal["keep_dates", "keep_order"] = "keep_dates"
+
+    @field_validator("currency")
+    @classmethod
+    def _validate_currency(cls, value: str | None) -> str:
+        return _normalize_trip_currency(value)
+
+    @field_validator("local_currency")
+    @classmethod
+    def _validate_local_currency(cls, value: str | None) -> str | None:
+        return _normalize_cost_currency(value)
 
     # 날짜 검증은 여기서 못 한다: PATCH는 부분 업데이트라 요청에 한쪽 날짜만 올 수 있고,
     # 그때는 DB에 저장된 기존 값과 합쳐야 최종 기간이 정해진다.
@@ -198,8 +251,14 @@ class TripRead(ORMModel):
     currency: str
     # 여행 가이드 팁/추천 메모(ADR-0015). 목록/상세/PATCH 응답 모두에 실린다.
     travel_tips: str | None
-    created_at: dt.datetime
-    updated_at: dt.datetime
+    local_currency: str | None
+    created_at: UtcDateTime
+    updated_at: UtcDateTime
+
+
+class TripListRead(TripRead):
+    place_count: int
+    day_count: int
 
 
 class DayCreate(BaseModel):
@@ -296,6 +355,7 @@ class ItineraryItemCreate(PlaceDetailFields):
     url: str | None = None
     # 필수 방문 표시(ADR-0015). 생성 시에는 `bool` 타입 자체가 null을 거부하므로 별도 validator가 없다.
     is_must_visit: bool = False
+    position: int | None = Field(default=None, ge=0)  # 0부터. 없거나 범위를 넘으면 맨 뒤
 
     @field_validator("title")
     @classmethod
@@ -329,6 +389,8 @@ class ItineraryItemUpdate(PlaceDetailFields):
     address: str | None = None
     lat: float | None = None
     lng: float | None = None
+    # 위치를 바꾸면 화면이 새 번호나 null을 보낸다. 옛 번호가 남으면 구글 링크가 옛 장소를 연다.
+    place_id: str | None = None
     start_time: dt.time | None = None
     end_time: dt.time | None = None
     notes: str | None = None
@@ -339,6 +401,22 @@ class ItineraryItemUpdate(PlaceDetailFields):
     # 필수 방문 토글(ADR-0015). 생략 = 안 바꿈. NOT NULL 컬럼이라 명시적 null은 아래 validator가
     # 422로 막는다(`ChecklistItemUpdate.is_checked`와 같은 방어 — 통과시키면 setattr(None) → 500).
     is_must_visit: bool | None = None
+    # 다녀왔어요. true면 `visited_at`을 채우고 false면 비운다.
+    is_visited: bool | None = None
+
+    @field_validator("place_id")
+    @classmethod
+    def _validate_place_id(cls, value: str | None) -> str | None:
+        return _normalize_optional_text(
+            value, field_label="place_id", max_length=MAX_PLACE_ID_LENGTH
+        )
+
+    @field_validator("is_visited")
+    @classmethod
+    def _validate_is_visited(cls, value: bool | None) -> bool:
+        if value is None:
+            raise ValueError("is_visited must not be null")
+        return value
 
     # title 필드가 요청에 아예 없으면 라우터가 model_dump(exclude_unset=True)로
     # 걸러내므로 이 validator 자체가 호출되지 않는다(기본값 None은 validate_default
@@ -405,6 +483,8 @@ class ItineraryItemRead(ORMModel):
     region_name: str | None
     # 필수 방문 표시(ADR-0015). 여행 가이드 페이지의 큰 마커/별표 + "필수 명소만" 필터 기준.
     is_must_visit: bool
+    visited_at: UtcDateTime | None
+    saved_place_id: int | None
 
 
 class ReorderItemsRequest(BaseModel):
@@ -526,9 +606,15 @@ def _normalize_checklist_text(value: str | None) -> str:
     return stripped
 
 
+ChecklistKind = Literal["pack", "todo"]  # 준비물 / 할 일
+
+
 class ChecklistItemCreate(BaseModel):
     text: str
     is_checked: bool = False
+    kind: ChecklistKind = "pack"
+    due_date: dt.date | None = None
+    assignee_id: int | None = None  # None = "같이"
 
     @field_validator("text")
     @classmethod
@@ -541,6 +627,16 @@ class ChecklistItemUpdate(BaseModel):
 
     text: str | None = None
     is_checked: bool | None = None
+    kind: ChecklistKind | None = None
+    due_date: dt.date | None = None
+    assignee_id: int | None = None
+
+    @field_validator("kind")
+    @classmethod
+    def _validate_kind(cls, value: str | None) -> str:
+        if value is None:
+            raise ValueError("kind must not be null")
+        return value
 
     @field_validator("text")
     @classmethod
@@ -562,7 +658,10 @@ class ChecklistItemRead(ORMModel):
     trip_id: int
     text: str
     is_checked: bool
-    created_at: dt.datetime
+    kind: ChecklistKind
+    due_date: dt.date | None
+    assignee_id: int | None
+    created_at: UtcDateTime
 
 
 # --- 앱 전역 설정(마스터 환경설정) --------------------------------------------
@@ -960,3 +1059,637 @@ class TranslateResult(BaseModel):
     source: str
     detected_source: str
     target: str
+
+
+# --- v2: 사람, 고르는 목록, 통화 (명세 6, 7장) -----------------------------------
+
+MAX_CHOICE_NAME_LENGTH = 20
+MAX_CURRENCY_NAME_LENGTH = 20
+MAX_CURRENCY_SYMBOL_LENGTH = 8
+
+ChoiceKind = Literal["payment_method", "expense_category", "place_category"]
+
+
+def _required_text(value: str | None, *, field_label: str, max_length: int) -> str:
+    """NOT NULL 문자열: 명시적 null과 빈 값을 거부하고 앞뒤 공백을 자른다."""
+    text = _normalize_optional_text(value, field_label=field_label, max_length=max_length)
+    if text is None:
+        raise ValueError(f"{field_label} must not be empty")
+    return text
+
+
+def _not_null(value, info):
+    if value is None:
+        raise ValueError(f"{info.field_name} must not be null")
+    return value
+
+
+class PersonCreate(BaseModel):
+    name: str
+    trip_id: int | None = None
+
+    @field_validator("name")
+    @classmethod
+    def _validate_name(cls, value: str) -> str:
+        return _required_text(value, field_label="name", max_length=MAX_PARTICIPANT_NAME_LENGTH)
+
+
+class PersonUpdate(BaseModel):
+    name: str | None = None
+    is_archived: bool | None = None
+
+    @field_validator("name")
+    @classmethod
+    def _validate_name(cls, value: str | None) -> str:
+        return _required_text(value, field_label="name", max_length=MAX_PARTICIPANT_NAME_LENGTH)
+
+    @field_validator("is_archived")
+    @classmethod
+    def _validate_archived(cls, value: bool | None, info) -> bool:
+        return _not_null(value, info)
+
+
+class PersonRead(BaseModel):
+    id: int
+    name: str
+    is_member: bool
+    is_archived: bool
+
+
+class ParticipantsUpdate(BaseModel):
+    person_ids: list[int] = Field(min_length=1, max_length=100)
+
+
+class DeleteResult(BaseModel):
+    result: Literal["deleted", "archived"]
+
+
+class ChoiceDeleteResult(DeleteResult):
+    moved: int
+
+
+class _ChoiceFields(BaseModel):
+    color: str | None = None
+    icon: str | None = None
+
+    @field_validator("color")
+    @classmethod
+    def _validate_color(cls, value: str | None) -> str | None:
+        value = _normalize_optional_text(value, field_label="color", max_length=7)
+        if value is None:
+            return None
+        if not re.fullmatch(r"#[0-9a-fA-F]{6}", value):
+            raise ValueError("color must look like #rrggbb")
+        return value.lower()
+
+    @field_validator("icon")
+    @classmethod
+    def _validate_icon(cls, value: str | None) -> str | None:
+        value = _normalize_optional_text(value, field_label="icon", max_length=30)
+        if value is not None and not re.fullmatch(r"[a-z0-9-]{1,30}", value):
+            raise ValueError("icon must match [a-z0-9-]{1,30}")
+        return value
+
+
+class ChoiceCreate(_ChoiceFields):
+    kind: ChoiceKind
+    name: str
+
+    @field_validator("name")
+    @classmethod
+    def _validate_name(cls, value: str) -> str:
+        return _required_text(value, field_label="name", max_length=MAX_CHOICE_NAME_LENGTH)
+
+
+class ChoiceUpdate(_ChoiceFields):
+    name: str | None = None
+    is_archived: bool | None = None
+
+    @field_validator("name")
+    @classmethod
+    def _validate_name(cls, value: str | None) -> str:
+        return _required_text(value, field_label="name", max_length=MAX_CHOICE_NAME_LENGTH)
+
+    @field_validator("is_archived")
+    @classmethod
+    def _validate_archived(cls, value: bool | None, info) -> bool:
+        return _not_null(value, info)
+
+
+class ChoiceRead(BaseModel):
+    id: int
+    kind: ChoiceKind
+    key: str | None
+    name: str
+    color: str | None
+    icon: str | None
+    sort_order: int
+    is_archived: bool
+
+
+class CurrencyCreate(BaseModel):
+    code: str
+    name: str
+    symbol: str | None = None
+    decimals: int | None = Field(default=None, ge=0, le=3)
+
+    @field_validator("code")
+    @classmethod
+    def _validate_code(cls, value: str) -> str:
+        value = value.strip().upper()
+        if not re.fullmatch(r"[A-Z]{3}", value):
+            raise ValueError("code must be 3 letters")
+        return value
+
+    @field_validator("name")
+    @classmethod
+    def _validate_name(cls, value: str) -> str:
+        return _required_text(value, field_label="name", max_length=MAX_CURRENCY_NAME_LENGTH)
+
+    @field_validator("symbol")
+    @classmethod
+    def _validate_symbol(cls, value: str | None) -> str | None:
+        return _normalize_optional_text(
+            value, field_label="symbol", max_length=MAX_CURRENCY_SYMBOL_LENGTH
+        )
+
+
+class CurrencyUpdate(BaseModel):
+    name: str | None = None
+    symbol: str | None = None
+
+    @field_validator("name")
+    @classmethod
+    def _validate_name(cls, value: str | None) -> str:
+        return _required_text(value, field_label="name", max_length=MAX_CURRENCY_NAME_LENGTH)
+
+    @field_validator("symbol")
+    @classmethod
+    def _validate_symbol(cls, value: str | None) -> str | None:
+        return _normalize_optional_text(
+            value, field_label="symbol", max_length=MAX_CURRENCY_SYMBOL_LENGTH
+        )
+
+
+class CurrencyRead(BaseModel):
+    code: str
+    name: str
+    symbol: str | None
+    decimals: int
+    is_builtin: bool
+    is_archived: bool
+
+
+# --- v2: 지출 (명세 8장) ---------------------------------------------------------
+
+MAX_EXPENSE_TITLE_LENGTH = MAX_ITINERARY_ITEM_TITLE_LENGTH  # 일정 제목을 그대로 옮겨 오므로 같아야 한다
+MAX_EXPENSE_MEMO_LENGTH = 500
+MAX_EXPENSE_AMOUNT = 10**12
+MAX_FX_RATE = 10**9
+MAX_CLIENT_ID_LENGTH = 64
+
+FxInput = Literal["auto", "manual"]
+
+
+class _ExpenseFields(BaseModel):
+    currency: str | None = None
+    fx_rate: float | None = Field(default=None, gt=0, le=MAX_FX_RATE, allow_inf_nan=False)
+    fx_source: FxInput | None = None
+    base_amount: Decimal | None = Field(default=None, ge=0, allow_inf_nan=False)
+    spent_on: dt.date | None = None
+    payer_id: int | None = None
+    share_person_ids: list[int] | None = Field(default=None, min_length=1, max_length=100)
+    payment_method_id: int | None = None
+    category_id: int | None = None
+    memo: str | None = None
+    itinerary_item_id: int | None = None
+
+    @field_validator("currency")
+    @classmethod
+    def _validate_currency(cls, value: str | None) -> str | None:
+        return _normalize_cost_currency(value)
+
+    @field_validator("memo")
+    @classmethod
+    def _validate_memo(cls, value: str | None) -> str | None:
+        return _normalize_optional_text(value, field_label="memo", max_length=MAX_EXPENSE_MEMO_LENGTH)
+
+
+class ExpenseCreate(_ExpenseFields):
+    client_id: str | None = None
+    title: str
+    amount: Decimal = Field(ge=0, le=MAX_EXPENSE_AMOUNT, allow_inf_nan=False)
+
+    @field_validator("title")
+    @classmethod
+    def _validate_title(cls, value: str) -> str:
+        return _required_text(value, field_label="title", max_length=MAX_EXPENSE_TITLE_LENGTH)
+
+    @field_validator("client_id")
+    @classmethod
+    def _validate_client_id(cls, value: str | None) -> str | None:
+        return _normalize_optional_text(
+            value, field_label="client_id", max_length=MAX_CLIENT_ID_LENGTH
+        )
+
+
+class ExpenseUpdate(_ExpenseFields):
+    title: str | None = None
+    amount: Decimal | None = Field(default=None, ge=0, le=MAX_EXPENSE_AMOUNT, allow_inf_nan=False)
+
+    @field_validator("title")
+    @classmethod
+    def _validate_title(cls, value: str | None) -> str:
+        return _required_text(value, field_label="title", max_length=MAX_EXPENSE_TITLE_LENGTH)
+
+    # NOT NULL 칸. validator가 불렸다는 것은 값을 명시적으로 보냈다는 뜻이다.
+    @field_validator("amount", "currency", "spent_on", "share_person_ids", mode="after")
+    @classmethod
+    def _validate_required(cls, value, info):
+        return _not_null(value, info)
+
+
+class ExpenseShareRead(BaseModel):
+    person_id: int
+    amount: int | float | None
+
+
+class ExpenseRead(BaseModel):
+    id: int
+    trip_id: int
+    title: str
+    amount: int | float
+    currency: str
+    base_amount: int | float | None
+    base_currency: str
+    fx_rate: float | None
+    fx_source: str
+    spent_on: dt.date
+    payer_id: int | None
+    shares: list[ExpenseShareRead]
+    payment_method_id: int | None
+    category_id: int | None
+    memo: str | None
+    itinerary_item_id: int | None
+    created_at: UtcDateTime
+    updated_at: UtcDateTime
+
+
+class ExpenseListRead(BaseModel):
+    expenses: list[ExpenseRead]
+    summary: dict[str, Any]  # 명세 8.5 `ExpenseSummary` (`services/expense_summary.py`)
+
+
+# --- v2: 준비 공간 (명세 11장) ----------------------------------------------------
+
+MAX_LINK_LENGTH = 2000
+MAX_NOTE_TITLE_LENGTH = 100
+MAX_NOTE_BODY_LENGTH = 5000
+MAX_BOOKING_CODE_LENGTH = 60
+MAX_REPLY_LENGTH = 300
+MAX_BULK_CHECKLIST_ITEMS = 50
+
+NoteKind = Literal["booking", "transport", "food", "caution", "other"]
+
+
+def _normalize_link(value: str | None) -> str | None:
+    """새 링크 칸: http/https만 받는다(`javascript:` 차단). 빈 값은 지움."""
+    value = _normalize_optional_text(value, field_label="url", max_length=MAX_LINK_LENGTH)
+    if value is not None and not value.lower().startswith(("http://", "https://")):
+        raise ValueError("url must start with http:// or https://")
+    return value
+
+
+class ChecklistBulkCreate(BaseModel):
+    items: list[ChecklistItemCreate] = Field(min_length=1, max_length=MAX_BULK_CHECKLIST_ITEMS)
+
+
+class ChecklistBulkResult(BaseModel):
+    created: list[ChecklistItemRead]
+    skipped: list[str]
+
+
+class _NoteFields(BaseModel):
+    body: str | None = None
+    url: str | None = None
+    author_id: int | None = None
+    booking_date: dt.date | None = None
+    booking_time: dt.time | None = None
+    booking_code: str | None = None
+
+    @field_validator("body")
+    @classmethod
+    def _validate_body(cls, value: str | None) -> str | None:
+        return _normalize_optional_text(value, field_label="body", max_length=MAX_NOTE_BODY_LENGTH)
+
+    @field_validator("url")
+    @classmethod
+    def _validate_url(cls, value: str | None) -> str | None:
+        return _normalize_link(value)
+
+    @field_validator("booking_code")
+    @classmethod
+    def _validate_booking_code(cls, value: str | None) -> str | None:
+        return _normalize_optional_text(
+            value, field_label="booking_code", max_length=MAX_BOOKING_CODE_LENGTH
+        )
+
+
+class TripNoteCreate(_NoteFields):
+    kind: NoteKind
+    title: str
+    is_pinned: bool = False
+
+    @field_validator("title")
+    @classmethod
+    def _validate_title(cls, value: str) -> str:
+        return _required_text(value, field_label="title", max_length=MAX_NOTE_TITLE_LENGTH)
+
+
+class TripNoteUpdate(_NoteFields):
+    kind: NoteKind | None = None
+    title: str | None = None
+    is_pinned: bool | None = None
+
+    @field_validator("title")
+    @classmethod
+    def _validate_title(cls, value: str | None) -> str:
+        return _required_text(value, field_label="title", max_length=MAX_NOTE_TITLE_LENGTH)
+
+    @field_validator("kind", "is_pinned")
+    @classmethod
+    def _validate_required(cls, value, info):
+        return _not_null(value, info)
+
+
+class NoteReplyCreate(BaseModel):
+    text: str
+    author_id: int | None = None
+
+    @field_validator("text")
+    @classmethod
+    def _validate_text(cls, value: str) -> str:
+        return _required_text(value, field_label="text", max_length=MAX_REPLY_LENGTH)
+
+
+class NoteReplyRead(ORMModel):
+    id: int
+    note_id: int
+    text: str
+    author_id: int | None
+    created_at: UtcDateTime
+
+
+class TripNoteRead(ORMModel):
+    id: int
+    trip_id: int
+    kind: NoteKind
+    title: str
+    body: str | None
+    url: str | None
+    is_pinned: bool
+    author_id: int | None
+    booking_date: dt.date | None
+    booking_time: dt.time | None
+    booking_code: str | None
+    replies: list[NoteReplyRead] = []
+    created_at: UtcDateTime
+    updated_at: UtcDateTime
+
+
+# --- v2: 관심 장소 (명세 10장) ----------------------------------------------------
+
+MAX_SAVED_PLACE_TITLE_LENGTH = 150
+MAX_SAVED_PLACE_MEMO_LENGTH = 2000
+MAX_PLACE_ID_LENGTH = 300
+MAX_ADDRESS_LENGTH = 500
+
+PlaceSource = Literal["google_places", "link", "map", "manual"]
+
+
+class _SavedPlaceFields(BaseModel):
+    address: str | None = None
+    lat: float | None = Field(default=None, ge=-90, le=90, allow_inf_nan=False)
+    lng: float | None = Field(default=None, ge=-180, le=180, allow_inf_nan=False)
+    url: str | None = None
+    memo: str | None = None
+
+    @field_validator("address")
+    @classmethod
+    def _validate_address(cls, value: str | None) -> str | None:
+        return _normalize_optional_text(value, field_label="address", max_length=MAX_ADDRESS_LENGTH)
+
+    @field_validator("url")
+    @classmethod
+    def _validate_url(cls, value: str | None) -> str | None:
+        return _normalize_link(value)
+
+    @field_validator("memo")
+    @classmethod
+    def _validate_memo(cls, value: str | None) -> str | None:
+        return _normalize_optional_text(
+            value, field_label="memo", max_length=MAX_SAVED_PLACE_MEMO_LENGTH
+        )
+
+    @model_validator(mode="after")
+    def _validate_coords(self):
+        # 둘 다 있거나 둘 다 없음. 수정할 때 하나만 보내는 것도 거부한다.
+        if ("lat" in self.model_fields_set) != ("lng" in self.model_fields_set) or (
+            (self.lat is None) != (self.lng is None)
+        ):
+            raise ValueError("lat and lng must be given together")
+        return self
+
+
+class SavedPlaceCreate(_SavedPlaceFields):
+    category_id: int
+    title: str
+    source: PlaceSource = "manual"
+    place_id: str | None = None
+    place_category: str | None = None
+    region_name: str | None = None
+    added_by_id: int | None = None
+
+    @field_validator("title")
+    @classmethod
+    def _validate_title(cls, value: str) -> str:
+        return _required_text(value, field_label="title", max_length=MAX_SAVED_PLACE_TITLE_LENGTH)
+
+    @field_validator("place_id")
+    @classmethod
+    def _validate_place_id(cls, value: str | None) -> str | None:
+        return _normalize_optional_text(value, field_label="place_id", max_length=MAX_PLACE_ID_LENGTH)
+
+    @field_validator("place_category")
+    @classmethod
+    def _validate_place_category(cls, value: str | None) -> str | None:
+        return _normalize_optional_text(
+            value, field_label="place_category", max_length=MAX_PLACE_CATEGORY_LENGTH
+        )
+
+    @field_validator("region_name")
+    @classmethod
+    def _validate_region_name(cls, value: str | None) -> str | None:
+        return _normalize_optional_text(
+            value, field_label="region_name", max_length=MAX_REGION_NAME_LENGTH
+        )
+
+
+class SavedPlaceUpdate(_SavedPlaceFields):
+    category_id: int | None = None
+    title: str | None = None
+
+    @field_validator("title")
+    @classmethod
+    def _validate_title(cls, value: str | None) -> str:
+        return _required_text(value, field_label="title", max_length=MAX_SAVED_PLACE_TITLE_LENGTH)
+
+    @field_validator("category_id")
+    @classmethod
+    def _validate_category(cls, value: int | None, info) -> int:
+        return _not_null(value, info)
+
+
+class SavedPlaceItem(BaseModel):
+    item_id: int
+    day_id: int
+    date: dt.date
+
+
+class SavedPlaceRead(BaseModel):
+    id: int
+    trip_id: int
+    category_id: int
+    title: str
+    source: PlaceSource
+    place_id: str | None
+    address: str | None
+    place_category: str | None
+    region_name: str | None
+    lat: float | None
+    lng: float | None
+    url: str | None
+    memo: str | None
+    added_by_id: int | None
+    itinerary_items: list[SavedPlaceItem] = []
+    created_at: UtcDateTime
+    updated_at: UtcDateTime
+
+
+class AddToDayRequest(BaseModel):
+    day_id: int
+    position: int | None = Field(default=None, ge=0)  # 0부터. 없거나 범위를 넘으면 맨 뒤
+
+
+# --- v2: 주변 명소와 링크 (명세 9장) ----------------------------------------------
+
+MIN_NEARBY_RADIUS_M = 300
+MAX_NEARBY_RADIUS_M = 50_000
+DEFAULT_NEARBY_RADIUS_M = 3_000
+
+NearbyKey = Literal["heritage", "museum", "park", "market", "nature", "sight"]
+
+
+class NearbyRequest(BaseModel):
+    lat: float = Field(ge=-90, le=90, allow_inf_nan=False)
+    lng: float = Field(ge=-180, le=180, allow_inf_nan=False)
+    radius_m: float = Field(
+        default=DEFAULT_NEARBY_RADIUS_M,
+        ge=MIN_NEARBY_RADIUS_M,
+        le=MAX_NEARBY_RADIUS_M,
+        allow_inf_nan=False,
+    )
+    categories: list[NearbyKey] | None = Field(default=None, min_length=1)  # 생략 = 6종 모두
+
+
+class NearbyPlace(BaseModel):
+    source: Literal["google_places"] = "google_places"
+    place_id: str
+    name: str
+    address: str | None
+    lat: float
+    lng: float
+    type_label: str | None
+    region: str | None
+    distance_m: int | None  # 중심을 모르면(링크 이름 검색) null
+
+
+class NearbyGroup(BaseModel):
+    category_key: NearbyKey
+    truncated: bool
+    places: list[NearbyPlace]
+
+
+class UsageRead(BaseModel):
+    used_today: int
+    limit_per_day: int
+
+
+class NearbyResult(BaseModel):
+    groups: list[NearbyGroup]
+    failed_categories: list[NearbyKey]
+    usage: UsageRead
+
+
+class ResolveLinkRequest(BaseModel):
+    url: str = Field(min_length=1, max_length=MAX_LINK_LENGTH)
+
+
+class ResolvedLink(BaseModel):
+    name: str | None
+    lat: float | None
+    lng: float | None
+    precision: Literal["pin", "view"] | None
+    candidates: list[NearbyPlace]
+    url: str
+
+
+# --- v2: 지난 여행 복사 (명세 12.1) ------------------------------------------------
+
+CopyPart = Literal["items", "checklist", "saved_places", "notes"]
+
+
+class TripCopyRequest(BaseModel):
+    name: str
+    start_date: dt.date | None = None
+    include: list[CopyPart] = Field(
+        default_factory=lambda: ["items", "checklist", "saved_places", "notes"]
+    )
+
+    @field_validator("name")
+    @classmethod
+    def _validate_name(cls, value: str) -> str:
+        return _required_text(value, field_label="name", max_length=MAX_TRIP_NAME_LENGTH)
+
+
+# --- 보기용 접속코드 (ADR-0019) ---------------------------------------------------
+
+
+class ViewCodeRead(BaseModel):
+    code: str | None  # 만들지 않았으면 둘 다 null
+    created_at: UtcDateTime | None
+
+
+# --- v2: 묶음 조회 (명세 12.2) ----------------------------------------------------
+
+BUNDLE_VERSION = 1  # 모양이 달라질 때 올린다. 프론트는 모르는 버전의 사본을 버린다.
+
+
+class DayWithItemsRead(DayRead):
+    items: list[ItineraryItemRead] = []
+
+
+class TripBundle(BaseModel):
+    version: int = BUNDLE_VERSION
+    generated_at: UtcDateTime
+    trip: TripRead
+    days: list[DayWithItemsRead]
+    participants: list[int]
+    people: list[PersonRead]
+    choices: list[ChoiceRead]
+    currencies: list[CurrencyRead]
+    expenses: list[ExpenseRead]
+    expense_summary: dict[str, Any]
+    checklist: list[ChecklistItemRead]
+    notes: list[TripNoteRead]
+    saved_places: list[SavedPlaceRead]

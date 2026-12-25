@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlmodel import Session, select
 
 from app.db import get_db
-from app.deps import require_session
+from app.deps import get_trip_or_404, require_session
 from app.models import Day, ItineraryItem
 from app.schemas import (
     ItineraryItemCreate,
@@ -13,6 +13,8 @@ from app.schemas import (
     MoveItemRequest,
     ReorderItemsRequest,
 )
+from app.services.legacy_cost import sync_legacy_cost
+from app.services.trash import purge_expired
 
 router = APIRouter(tags=["items"], dependencies=[Depends(require_session)])
 
@@ -21,17 +23,54 @@ def _next_position(db: Session, day_id: int) -> int:
     """`day_id`의 맨 뒤에 붙일 position. 항목이 없으면 0."""
     max_position = db.exec(
         select(ItineraryItem.position)
-        .where(ItineraryItem.day_id == day_id)
+        .where(ItineraryItem.day_id == day_id, ItineraryItem.deleted_at.is_(None))
         .order_by(ItineraryItem.position.desc())
     ).first()
     return (max_position + 1) if max_position is not None else 0
 
 
+def make_room(db: Session, day_id: int, position: int | None) -> int:
+    """새 일정이 들어갈 position. 가운데면 뒤의 일정을 하나씩 민다. 없거나 넘으면 맨 뒤."""
+    if position is not None:
+        items = _day_items(db, day_id)
+        if position < len(items):
+            for index, item in enumerate(items):
+                item.position = index if index < position else index + 1
+                db.add(item)
+            return position
+    return _next_position(db, day_id)
+
+
+def _day_items(db: Session, day_id: int) -> list[ItineraryItem]:
+    """그날의 지워지지 않은 일정(순서대로)."""
+    return list(
+        db.exec(
+            select(ItineraryItem)
+            .where(ItineraryItem.day_id == day_id, ItineraryItem.deleted_at.is_(None))
+            .order_by(ItineraryItem.position, ItineraryItem.id)
+        ).all()
+    )
+
+
+def _check_day_trip(db: Session, day_id: int) -> None:
+    """지운 여행 아래의 날짜면 404. 없는 날짜는 호출자가 처리한다."""
+    day = db.get(Day, day_id)
+    if day:
+        get_trip_or_404(db, day.trip_id)
+
+
+def _get_item_or_404(db: Session, item_id: int) -> ItineraryItem:
+    item = db.get(ItineraryItem, item_id)
+    if not item or item.deleted_at is not None:
+        raise HTTPException(status_code=404, detail="Item not found")
+    _check_day_trip(db, item.day_id)
+    return item
+
+
 @router.get("/api/days/{day_id}/items", response_model=list[ItineraryItemRead])
 def list_items(day_id: int, db: Session = Depends(get_db)):
-    return db.exec(
-        select(ItineraryItem).where(ItineraryItem.day_id == day_id).order_by(ItineraryItem.position)
-    ).all()
+    _check_day_trip(db, day_id)
+    return _day_items(db, day_id)
 
 
 @router.post("/api/days/{day_id}/items", response_model=ItineraryItemRead, status_code=201)
@@ -39,9 +78,15 @@ def create_item(day_id: int, body: ItineraryItemCreate, db: Session = Depends(ge
     day = db.get(Day, day_id)
     if not day:
         raise HTTPException(status_code=404, detail="Day not found")
+    get_trip_or_404(db, day.trip_id)
 
-    item = ItineraryItem(day_id=day_id, position=_next_position(db, day_id), **body.model_dump())
+    item = ItineraryItem(
+        day_id=day_id,
+        position=make_room(db, day_id, body.position),
+        **body.model_dump(exclude={"position"}),
+    )
     db.add(item)
+    sync_legacy_cost(db, item, body.model_fields_set)
     db.commit()
     db.refresh(item)
     return item
@@ -49,13 +94,18 @@ def create_item(day_id: int, body: ItineraryItemCreate, db: Session = Depends(ge
 
 @router.patch("/api/items/{item_id}", response_model=ItineraryItemRead)
 def update_item(item_id: int, body: ItineraryItemUpdate, db: Session = Depends(get_db)):
-    item = db.get(ItineraryItem, item_id)
-    if not item:
-        raise HTTPException(status_code=404, detail="Item not found")
-    for field, value in body.model_dump(exclude_unset=True).items():
+    item = _get_item_or_404(db, item_id)
+    patch = body.model_dump(exclude_unset=True)
+    visited = patch.pop("is_visited", None)
+    for field, value in patch.items():
         setattr(item, field, value)
+    if visited is False:
+        item.visited_at = None
+    elif visited and item.visited_at is None:  # 이미 다녀왔으면 시각을 바꾸지 않는다.
+        item.visited_at = dt.datetime.utcnow()
     item.updated_at = dt.datetime.utcnow()
     db.add(item)
+    sync_legacy_cost(db, item, body.model_fields_set)
     db.commit()
     db.refresh(item)
     return item
@@ -66,17 +116,37 @@ def delete_item(item_id: int, db: Session = Depends(get_db)):
     item = db.get(ItineraryItem, item_id)
     if not item:
         raise HTTPException(status_code=404, detail="Item not found")
-    day_id = item.day_id
-    db.delete(item)
-    db.commit()
-
-    remaining = db.exec(
-        select(ItineraryItem).where(ItineraryItem.day_id == day_id).order_by(ItineraryItem.position)
-    ).all()
-    for index, remaining_item in enumerate(remaining):
+    if item.deleted_at is not None:
+        return
+    # `position`은 남겨 둔다 — 복원할 때 원래 자리를 찾는 값이다.
+    item.deleted_at = dt.datetime.utcnow()
+    db.add(item)
+    for index, remaining_item in enumerate(_day_items(db, item.day_id)):
         remaining_item.position = index
         db.add(remaining_item)
+    purge_expired(db)
     db.commit()
+
+
+@router.post("/api/items/{item_id}/restore", response_model=ItineraryItemRead)
+def restore_item(item_id: int, db: Session = Depends(get_db)):
+    item = db.get(ItineraryItem, item_id)
+    if not item:
+        raise HTTPException(status_code=404, detail="Item not found")
+    _check_day_trip(db, item.day_id)
+    if item.deleted_at is None:
+        return item
+
+    ordered = _day_items(db, item.day_id)
+    ordered.insert(min(item.position, len(ordered)), item)
+    item.deleted_at = None
+    item.updated_at = dt.datetime.utcnow()
+    for index, each in enumerate(ordered):
+        each.position = index
+        db.add(each)
+    db.commit()
+    db.refresh(item)
+    return item
 
 
 @router.post("/api/items/{item_id}/move", response_model=ItineraryItemRead)
@@ -86,9 +156,7 @@ def move_item(item_id: int, body: MoveItemRequest, db: Session = Depends(get_db)
     `PATCH /api/items/{id}`에 `day_id`를 얹지 않고 별도 엔드포인트로 둔 이유,
     삽입 위치를 받지 않는 이유, 원본 Day를 재정렬하는 이유는 ADR-0004 참고.
     """
-    item = db.get(ItineraryItem, item_id)
-    if not item:
-        raise HTTPException(status_code=404, detail="Item not found")
+    item = _get_item_or_404(db, item_id)
 
     # 이미 그 Day에 있으면 아무것도 하지 않고 현재 상태를 그대로 준다(멱등).
     # 여기서 "맨 뒤로 붙이기"를 실행하면 재시도/더블탭이 같은 Day 안의 순서를
@@ -118,7 +186,11 @@ def move_item(item_id: int, body: MoveItemRequest, db: Session = Depends(get_db)
     source_day_id = item.day_id
     remaining = db.exec(
         select(ItineraryItem)
-        .where(ItineraryItem.day_id == source_day_id, ItineraryItem.id != item.id)
+        .where(
+            ItineraryItem.day_id == source_day_id,
+            ItineraryItem.id != item.id,
+            ItineraryItem.deleted_at.is_(None),
+        )
         .order_by(ItineraryItem.position)
     ).all()
     target_position = _next_position(db, target_day.id)
@@ -145,7 +217,8 @@ def move_item(item_id: int, body: MoveItemRequest, db: Session = Depends(get_db)
 
 @router.post("/api/days/{day_id}/items/reorder", response_model=list[ItineraryItemRead])
 def reorder_items(day_id: int, body: ReorderItemsRequest, db: Session = Depends(get_db)):
-    items = db.exec(select(ItineraryItem).where(ItineraryItem.day_id == day_id)).all()
+    _check_day_trip(db, day_id)
+    items = _day_items(db, day_id)
     items_by_id = {item.id: item for item in items}
 
     if set(body.ordered_item_ids) != set(items_by_id.keys()):
@@ -156,6 +229,4 @@ def reorder_items(day_id: int, body: ReorderItemsRequest, db: Session = Depends(
         db.add(items_by_id[item_id])
     db.commit()
 
-    return db.exec(
-        select(ItineraryItem).where(ItineraryItem.day_id == day_id).order_by(ItineraryItem.position)
-    ).all()
+    return _day_items(db, day_id)

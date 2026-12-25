@@ -17,7 +17,11 @@ def _normalize_database_url(url: str) -> str:
 
 database_url = _normalize_database_url(settings.database_url)
 connect_args = {"check_same_thread": False} if database_url.startswith("sqlite") else {}
-engine = create_engine(database_url, connect_args=connect_args)
+# Neon은 5분 쉬면 멈추고 연결이 끊긴다. 쓰기 전에 연결을 확인한다(v2 명세 2.1).
+# `hide_parameters`: DB 오류 글에 접속코드나 예약번호 같은 값이 실려 로그에 남지 않게 한다(ADR-0019).
+engine = create_engine(
+    database_url, connect_args=connect_args, pool_pre_ping=True, hide_parameters=True
+)
 
 if settings.database_url.startswith("sqlite"):
 
