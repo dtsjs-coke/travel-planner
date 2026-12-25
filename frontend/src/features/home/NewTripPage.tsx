@@ -29,6 +29,8 @@ const DESTINATIONS: Record<string, string> = {
   오사카: 'JPY', 교토: 'JPY', 도쿄: 'JPY', 후쿠오카: 'JPY', 제주: 'KRW', 부산: 'KRW', 타이베이: 'TWD', 방콕: 'THB',
 }
 const AI_MAX_DAYS = 14
+/** 무료 Gemini가 자주 답하지 않아 막아 둠(2026-12-26). 다시 열 때는 true로 바꾼다. */
+const AI_OPEN: boolean = false
 type Way = 'find' | 'empty' | 'copy' | 'ai'
 
 const tripLength = (t: TripListItem) => (t.start_date && t.end_date ? daysBetween(t.start_date, t.end_date) + 1 : 0)
@@ -69,7 +71,7 @@ export default function NewTripPage() {
   // 새로 고침으로 적은 값이 사라졌으면 앞 질문부터 다시 묻는다.
   const step = !dest.trim() ? 1 : three.isOpen && !dateProblem(start, end) ? 3 : two.isOpen ? 2 : 1
   const days = dateProblem(start, end) ? 0 : daysBetween(start, end) + 1
-  const way: Way = picked === 'ai' && days > AI_MAX_DAYS ? 'find' : picked
+  const way: Way = picked === 'ai' && (!AI_OPEN || days > AI_MAX_DAYS) ? 'find' : picked
   const src = trips.find((t) => t.id === srcId) ?? trips[0]
   const autoName = uniqueName(`${dest.trim()} 여행`, trips)
   const name = typedName ?? autoName
@@ -143,7 +145,7 @@ export default function NewTripPage() {
     ['find', '주변 명소부터 둘러보기', `${dest.trim()}의 유적지, 시장, 공원을 지도에서 찾아요`],
     ['empty', '빈 일정으로 시작', '날짜만 만들어 두고 천천히 채워요'],
     ['copy', '지난 여행 복사', '장소, 준비물, 정보를 가져와요. 지출과 예약은 빼요'],
-    ['ai', 'AI에게 초안 받기', aiBusy ? '지금 만들고 있어요' : days > AI_MAX_DAYS ? `${AI_MAX_DAYS}일까지의 여행만 받을 수 있어요` : '가고 싶은 곳을 추천받아 채워요'],
+    ['ai', 'AI에게 초안 받기', !AI_OPEN ? '준비 중이에요' : aiBusy ? '지금 만들고 있어요' : days > AI_MAX_DAYS ? `${AI_MAX_DAYS}일까지의 여행만 받을 수 있어요` : '가고 싶은 곳을 추천받아 채워요'],
   ]
 
   return (
@@ -231,7 +233,7 @@ export default function NewTripPage() {
                       type="button"
                       role="radio"
                       aria-checked={way === value}
-                      disabled={value === 'ai' && (days > AI_MAX_DAYS || aiBusy)}
+                      disabled={value === 'ai' && (!AI_OPEN || days > AI_MAX_DAYS || aiBusy)}
                       onClick={() => {
                         setWay(value)
                         setError('')

@@ -75,7 +75,8 @@ const EXACT_MESSAGES: Record<string, string> = {
   // --- AI 여행 추천 (app/routers/ai_suggestion.py, app/services/ai_trip_suggestion.py, ADR-0009) ---
   'GEMINI_API_KEY is not configured':
     'AI 기능이 아직 준비되지 않았어요.',
-  'AI suggestion failed for all plans': 'AI 추천을 만들지 못했어요. 잠시 뒤에 다시 해 주세요.',
+  'AI suggestion failed for all plans': 
+    'AI가 답하지 않아 여행을 만들지 못했어요. 잠시 뒤에 다시 하거나, 빈 일정으로 시작해 주세요.',
 
   // --- 일정 AI 정렬 (app/routers/itinerary_sort.py, app/schemas.py, ADR-0012/0013) ---
   'itinerary sort is disabled in app settings':

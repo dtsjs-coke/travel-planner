@@ -19,6 +19,9 @@ class Settings(BaseSettings):
     #   404 "no longer available to new users ... use models/gemini-3.6-flash"
     # 를 돌려준다. 그래서 기본값이 처음부터 `gemini-3.6-flash`다(ADR-0009).
     gemini_model: str = "gemini-3.6-flash"
+    # 위 모델이 붐벼서(시간 초과, 503) 답하지 않을 때 여행 추천이 대신 부르는 가벼운 모델.
+    # 2026-12-25 실호출: 3.6-flash는 19초~80초 이상, 이 모델은 4초. 빈 문자열이면 같은 모델로 다시 부른다.
+    gemini_fallback_model: str = "gemini-3.5-flash-lite"
     # "thinking" 토큰 예산. **-1 = 요청에서 이 필드를 아예 빼서 모델 기본값에 맡긴다**(기본).
     # 0(사고 과정 완전 비활성)을 기본으로 두지 않는 이유: `gemini-3.6-flash`는 0을
     # 400 INVALID_ARGUMENT로 거부한다(512 같은 양수는 받는다 — 둘 다 실호출로 확인).

@@ -15,7 +15,7 @@ React(Vite) 프론트엔드를 정적 사이트로 빌드해서 인터넷에 호
    - Root Directory: `frontend`
    - Framework Preset: Vite (자동 감지됨)
 4. Environment Variables:
-   - `VITE_API_BASE_URL` = Render 백엔드 URL (`https://travel-planner-q6si.onrender.com`)
+   - `VITE_API_BASE_URL` = Render 백엔드 URL (`https://travel-planner-q6si.onrender.com`). 2026-12-25부터 운영 화면은 이 값을 쓰지 않고 같은 주소의 `/api`를 부른다(`vercel.json`이 Render로 넘김)
    - `VITE_GOOGLE_MAPS_BROWSER_KEY` = 로컬 `frontend/.env`와 동일 값
 5. Deploy.
 

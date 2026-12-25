@@ -48,6 +48,7 @@ class GeminiClientProtocol(Protocol):
         response_schema: dict[str, Any],
         timeout: float = DEFAULT_TIMEOUT_SECONDS,
         temperature: float = 1.0,
+        model: str | None = None,
     ) -> dict[str, Any]: ...
 
 
@@ -79,6 +80,7 @@ class GeminiClient:
         response_schema: dict[str, Any],
         timeout: float = DEFAULT_TIMEOUT_SECONDS,
         temperature: float = 1.0,
+        model: str | None = None,
     ) -> dict[str, Any]:
         """프롬프트를 보내고 **스키마에 맞는 JSON 객체**를 받아 dict로 돌려준다.
 
@@ -107,7 +109,7 @@ class GeminiClient:
             "generationConfig": generation_config,
         }
 
-        url = f"{GEMINI_BASE_URL}/models/{self._model}:generateContent"
+        url = f"{GEMINI_BASE_URL}/models/{model or self._model}:generateContent"
         try:
             async with httpx.AsyncClient() as client:
                 response = await client.post(
@@ -122,7 +124,7 @@ class GeminiClient:
                     timeout=timeout,
                 )
         except httpx.HTTPError as exc:  # 타임아웃/연결 실패
-            raise GeminiError(f"Gemini request failed: {exc}", retryable=True) from exc
+            raise GeminiError(f"Gemini request failed: {type(exc).__name__} {exc}", retryable=True) from exc
 
         if response.status_code != 200:
             # 429(레이트리밋)/5xx는 재시도 가치가 있고, 400(스키마·프롬프트 문제)/403(키)은 없다.

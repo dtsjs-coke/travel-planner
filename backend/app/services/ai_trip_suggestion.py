@@ -23,6 +23,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, ValidationError
 from sqlmodel import Session
 
+from app.config import settings
 from app.models import ItineraryItem, Trip
 from app.schemas import (
     MAX_ITINERARY_ITEM_TITLE_LENGTH,
@@ -75,6 +76,10 @@ LLM_CALL_TIMEOUT_SECONDS = 30.0
 # 재시도는 이만큼의 예산이 남아 있을 때만 한다(재시도해서 응답을 받아놓고 Places 검증
 # 시간이 없어 전부 버리는 게 가장 나쁜 결말이다).
 LLM_RETRY_MIN_REMAINING_SECONDS = 35.0
+# 부르는 횟수. 첫 번째만 기본 모델이고, 그 뒤는 가벼운 모델(`settings.gemini_fallback_model`)이다.
+# 붐빌 때의 503은 몇 초 만에 오므로 세 번째까지 시간이 남는다. 시간 초과면 두 번에서 끝난다.
+LLM_MAX_ATTEMPTS = 3
+LLM_RETRY_WAIT_SECONDS = 2.0
 # 장소 1건 조회에 필요한 최소 잔여 예산.
 PLACE_LOOKUP_MIN_REMAINING_SECONDS = 6.0
 
@@ -581,24 +586,27 @@ async def _generate_plan(
     dates: Sequence[dt.date],
     budget: _Budget,
 ) -> _LlmPlan:
-    """안 하나를 생성한다. 파싱/스키마 실패와 일시적 오류에 대해 **최대 1회** 재시도한다.
+    """안 하나를 생성한다. 파싱/스키마 실패와 일시적 오류에 대해 **가벼운 모델로** 다시 부른다.
 
-    재시도를 1회로 묶는 이유: 이 호출은 사용자가 화면에서 기다리는 동기 요청이고, 같은
-    프롬프트로 세 번 두드려서 되는 문제라면 두 번째에 되기 때문이다. 그 이상은 비용과
-    대기시간만 늘린다. 재시도 시에는 무엇이 틀렸는지 한 줄을 덧붙인다.
+    같은 모델을 다시 부르지 않는 이유: 모델이 붐빌 때는 두 번째도 똑같이 늦어 초안이 하나도
+    나오지 않았다(2026-12-25, 30초씩 두 번 시간 초과). 사용자가 화면에서 기다리는 요청이라
+    횟수(`LLM_MAX_ATTEMPTS`)와 남은 시간으로 묶는다.
     """
     prompt = build_plan_prompt(request, plan_index=plan_index, dates=dates)
     last_error: Exception | None = None
 
-    for attempt in (1, 2):
-        if attempt == 2 and not budget.has_time(LLM_RETRY_MIN_REMAINING_SECONDS):
+    for attempt in range(1, LLM_MAX_ATTEMPTS + 1):
+        if attempt > 1 and not budget.has_time(LLM_RETRY_MIN_REMAINING_SECONDS):
             break
+        if attempt > 2:
+            await asyncio.sleep(LLM_RETRY_WAIT_SECONDS)
         try:
             payload = await gemini.generate_json(
                 system_instruction=SYSTEM_INSTRUCTION,
                 prompt=prompt,
                 response_schema=PLAN_RESPONSE_SCHEMA,
                 timeout=min(LLM_CALL_TIMEOUT_SECONDS, max(5.0, budget.remaining_seconds() - 10.0)),
+                model=(settings.gemini_fallback_model or None) if attempt > 1 else None,
             )
             plan = _LlmPlan.model_validate(payload)
             if not plan.days:
