@@ -22,6 +22,8 @@ export interface ItemCreateInput {
   region_name?: string
   /** 생략하면 false(ADR-0015). */
   is_must_visit?: boolean
+  /** 넣을 자리(0부터). 없으면 맨 뒤 */
+  position?: number
 }
 
 export async function listItems(dayId: number): Promise<ItineraryItem[]> {
@@ -52,8 +54,15 @@ export interface ItemUpdateInput {
   notes?: string | null
   place_category?: string | null
   region_name?: string | null
+  address?: string | null
+  lat?: number | null
+  lng?: number | null
+  /** 서버의 `ItineraryItemUpdate`는 아직 이 칸을 받지 않고 버린다. */
+  place_id?: string | null
   /** 필수 방문 토글(ADR-0015). `null`은 422(NOT NULL) — 끄려면 `false`를 보낸다. */
   is_must_visit?: boolean
+  /** 다녀왔어요 */
+  is_visited?: boolean
 }
 
 export async function updateItem(itemId: number, input: ItemUpdateInput): Promise<ItineraryItem> {
@@ -74,5 +83,10 @@ export async function moveItem(itemId: number, targetDayId: number): Promise<Iti
   const { data } = await apiClient.post<ItineraryItem>(`/api/items/${itemId}/move`, {
     target_day_id: targetDayId,
   })
+  return data
+}
+
+export async function restoreItem(itemId: number): Promise<ItineraryItem> {
+  const { data } = await apiClient.post<ItineraryItem>(`/api/items/${itemId}/restore`)
   return data
 }

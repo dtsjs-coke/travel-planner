@@ -1,0 +1,249 @@
+/** `stop`(value 장소 id): 적는 것은 저절로 저장한다. */
+import type { CSSProperties } from 'react'
+import { moveItem, reorderItems, updateItem, type ItemUpdateInput } from '../../../api/items'
+import { Button, LinkButton, TextButton } from '../../../components/ui/Button'
+import { Chip } from '../../../components/ui/Chip'
+import { TextAreaField } from '../../../components/ui/Field'
+import { Star, Icon } from '../../../components/ui/Icon'
+import { inputClass } from '../../../components/ui/inputClass'
+import { cx } from '../../../components/ui/cx'
+import { Sheet } from '../../../components/ui/Sheet'
+import { SaveState } from '../../../components/ui/Status'
+import { useAutoText } from '../../../hooks/useAutoText'
+import { useBackLayer } from '../../../hooks/useBackLayer'
+import { useNotify } from '../../../hooks/useNotify'
+import { longDate } from '../../../lib/dates'
+import { dayColor } from '../../../lib/dayColors'
+import { cut, ro } from '../../../lib/korean'
+import { lockReason } from '../../../lib/lockReason'
+import { directionsUrl } from '../../../lib/travelText'
+import { useAuth, useViewer } from '../../../context/AuthContext'
+import type { ItineraryItem } from '../../../types/models'
+import type { SheetViewProps } from '../../shell/sheets'
+import { useTrip, useTripSave } from '../../shell/tripContext'
+import { baseMoney, curOf, money } from '../../spend/money'
+import { useRegDraft } from '../../find/regDraft'
+import { findItem, mapsViewUrl, timeText } from '../stops'
+import { useStopToggles } from '../useVisit'
+
+export function StopSheet({ value, close }: SheetViewProps) {
+  const { days } = useTrip()
+  const viewer = useViewer()
+  const found = findItem(days, Number(value))
+  // 지우거나 옮기는 사이에 잠깐 없을 수 있다.
+  if (!found) {
+    return (
+      <Sheet title="장소">
+        <p className="text-ink-2">지워졌거나 옮긴 장소예요.</p>
+      </Sheet>
+    )
+  }
+  if (viewer) return <StopView item={found.item} dayIndex={found.dayIndex} index={found.index} />
+  return <Stop key={found.item.id} item={found.item} dayIndex={found.dayIndex} index={found.index} close={close} />
+}
+
+function Stop({ item, dayIndex, index, close }: { item: ItineraryItem; dayIndex: number; index: number; close: () => void }) {
+  const { bundle, days, status, result } = useTrip()
+  const { save, blocked, locked } = useTripSave()
+  const { visit, must } = useStopToggles()
+  const { remove, show } = useNotify()
+  const { online, canEdit } = useAuth()
+  const spend = useBackLayer('spend')
+  const fix = useBackLayer('stopfix')
+  const [, setFixDraft] = useRegDraft()
+  const openFix = () => {
+    if (blocked()) return
+    // 앞에 적다 만 것은 버리고, 적던 메모는 먼저 저장한다.
+    setFixDraft(undefined)
+    void memo.flush()
+    void time.flush()
+    fix.open(String(item.id))
+  }
+  const patch = async (input: ItemUpdateInput) => (await save(() => updateItem(item.id, input))).ok
+  const memo = useAutoText(item.notes ?? '', (text) => patch({ notes: text }))
+  const time = useAutoText(item.start_time?.slice(0, 5) ?? '', (text) => patch({ start_time: text || null }))
+  const status2 = [memo.status, time.status]
+  const saving = status2.includes('failed') ? 'failed' : status2.includes('saving') ? 'saving' : status2.includes('saved') ? 'saved' : 'idle'
+  const canVisit = status.phase === 'ongoing' || status.phase === 'past'
+  const spent = bundle.expenses.filter((e) => e.itinerary_item_id === item.id)
+
+  const move = async (to: number) => {
+    if (blocked()) return
+    const from = days[dayIndex]
+    const order = [...from.items].sort((a, b) => a.position - b.position).map((i) => i.id)
+    close()
+    const done = await save(() => moveItem(item.id, days[to].id))
+    if (!done.ok) return
+    show({
+      text: `${cut(item.title)}, ${to + 1}일차${ro(`${to + 1}일차`)} 옮겼어요`,
+      undo: async () =>
+        (
+          await save(async () => {
+            await moveItem(item.id, from.id)
+            await reorderItems(from.id, order)
+          })
+        ).ok,
+    })
+  }
+
+  const sub = [`${dayIndex + 1}일차 ${index + 1}번째`, item.place_category, item.address].filter(Boolean).join(', ')
+  return (
+    <Sheet
+      title={item.title}
+      sub={
+        <>
+          <span className="block break-words">{sub}</span>
+          <SaveState
+            status={saving}
+            onRetry={() => {
+              void memo.flush()
+              void time.flush()
+            }}
+          />
+        </>
+      }
+    >
+      <LinkButton data-autofocus variant="primary" wide icon="nav" href={directionsUrl(item)}>길찾기</LinkButton>
+      <div className={cx('mt-2 grid gap-2', canVisit && 'grid-cols-2 narrow:grid-cols-1')}>
+        {canVisit && (
+          <Chip kind="toggle" pressed={!!item.visited_at} aria-disabled={locked || undefined} onClick={() => void visit(item, !item.visited_at, false)}>
+            {item.visited_at ? (
+              <>
+                <Icon name="check" size={20} />
+                다녀왔어요
+              </>
+            ) : (
+              '아직 안 갔어요'
+            )}
+          </Chip>
+        )}
+        <Chip kind="toggle" pressed={item.is_must_visit} aria-disabled={locked || undefined} onClick={() => void must(item, !item.is_must_visit)}>
+          <Star on={item.is_must_visit} size={20} label={null} />
+          {item.is_must_visit ? '꼭 갈 곳' : '꼭 갈 곳으로'}
+        </Chip>
+      </div>
+      {item.lat === null && (
+        <div className="mt-3 flex flex-wrap items-center gap-2.5 rounded-ctl border-[1.5px] border-dashed border-field py-2 pr-2 pl-3.5">
+          <p className="min-w-0 flex-1 text-15">위치가 아직 없어요</p>
+          <Button icon="map" locked={locked} onClick={openFix}>위치 정하기</Button>
+        </div>
+      )}
+      {(locked || result.readOnly) && !canEdit && <p className="mt-3 text-13 text-ink-2">{lockReason(online, canEdit)}</p>}
+      <div className="mt-5">
+        <TextAreaField label="메모" rows={2} maxLength={2000} placeholder="기억해 둘 것" readOnly={locked} value={memo.text} onChange={(e) => memo.setText(e.target.value)} onBlur={() => void memo.flush()} />
+      </div>
+      <div className="mt-3.5 flex min-h-14 items-center gap-3 border-t border-line">
+        <label htmlFor="stop-time" className="min-w-0 flex-1 font-bold whitespace-nowrap">시각</label>
+        <input id="stop-time" type="time" className={cx(inputClass, 'w-40! shrink-0')} readOnly={locked} value={time.text} onChange={(e) => time.setText(e.target.value)} onBlur={() => void time.flush()} />
+      </div>
+      {spent.map((e) => (
+        <div key={e.id} className="flex min-h-14 items-center gap-3 border-t border-line">
+          <span className="min-w-0 flex-1 break-words">{e.title}</span>
+          <TextButton onClick={() => spend.open(String(e.id))}>
+            {money(e.amount, curOf(bundle.currencies, e.currency))} 고치기
+          </TextButton>
+        </div>
+      ))}
+      <div className="flex min-h-14 items-center gap-3 border-t border-line">
+        <b className="flex-1">
+          여기서 쓴 돈
+          {spent.length > 1 && spent.every((e) => e.base_amount !== null) && <small className="ml-2 font-normal text-ink-2">{baseMoney(bundle)(spent.reduce((n, e) => n + (e.base_amount ?? 0), 0))}</small>}
+        </b>
+        <TextButton icon="plus" locked={locked} onClick={() => !blocked() && spend.open(`item:${item.id}`)}>지출 적기</TextButton>
+      </div>
+      {days.length > 1 && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-line py-2">
+          <b className="shrink-0">다른 날로</b>
+          <div className="-ml-1 flex flex-wrap gap-1">
+            {days.map((d, i) => (
+              <button
+                key={d.id}
+                type="button"
+                disabled={i === dayIndex || locked}
+                aria-label={`${i + 1}일차로 옮기기, ${longDate(d.date)}`}
+                aria-current={i === dayIndex || undefined}
+                onClick={() => void move(i)}
+                className="group grid size-11 place-items-center rounded-ctl disabled:not-aria-[current]:opacity-40"
+                style={{ '--c': dayColor(i) } as CSSProperties}
+              >
+                <i className="grid size-8.5 place-items-center rounded-full border-4 border-(--c) text-15 font-bold not-italic group-aria-[current]:bg-(--c) group-aria-[current]:text-white">
+                  {i + 1}
+                </i>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      <div className="flex min-h-14 items-center border-t border-line">
+        <TextButton icon="edit" locked={locked} onClick={openFix}>이름, 위치, 종류 고치기</TextButton>
+      </div>
+      <div className="flex min-h-14 flex-wrap items-center justify-between gap-2 border-t border-line">
+        <a className="inline-flex min-h-11 items-center text-14 font-bold underline underline-offset-4" href={mapsViewUrl(item)} target="_blank" rel="noopener noreferrer">
+          구글 지도에서 사진 보기
+        </a>
+        <TextButton
+          danger
+          icon="trash"
+          locked={locked}
+          onClick={() => {
+            if (blocked()) return
+            close()
+            void remove('item', item.id, item.title, spent.length ? '여기에 적은 지출은 남겨 뒀어요' : undefined)
+          }}
+        >
+          지우기
+        </TextButton>
+      </div>
+    </Sheet>
+  )
+}
+
+/** 보기만 하는 사람의 장소 시트. 고치는 것은 없고 빈 값은 자리를 만들지 않는다. */
+function StopView({ item, dayIndex, index }: { item: ItineraryItem; dayIndex: number; index: number }) {
+  const { bundle } = useTrip()
+  const spent = bundle.expenses.filter((e) => e.itinerary_item_id === item.id)
+  const time = timeText(item)
+  const sub = [`${dayIndex + 1}일차 ${index + 1}번째`, item.place_category, item.address].filter(Boolean).join(', ')
+  const row = 'flex min-h-14 items-center gap-3 border-t border-line'
+  return (
+    <Sheet title={item.title} sub={<span className="block break-words">{sub}</span>}>
+      <LinkButton data-autofocus variant="primary" wide icon="nav" href={directionsUrl(item)}>길찾기</LinkButton>
+      {(item.visited_at || item.is_must_visit) && (
+        <p className="mt-3 flex flex-wrap gap-x-4 font-bold">
+          {item.visited_at && (
+            <span className="inline-flex items-center gap-1.5">
+              <Icon name="check" size={20} />
+              다녀왔어요
+            </span>
+          )}
+          {item.is_must_visit && (
+            <span className="inline-flex items-center gap-1.5">
+              <Star on size={20} label={null} />
+              꼭 갈 곳
+            </span>
+          )}
+        </p>
+      )}
+      {item.notes && <p className="mt-4 break-words whitespace-pre-wrap">{item.notes}</p>}
+      <div className="mt-4">
+        {time && (
+          <div className={row}>
+            <b className="flex-1">시각</b>
+            <span>{time}</span>
+          </div>
+        )}
+        {spent.map((e) => (
+          <div key={e.id} className={row}>
+            <span className="min-w-0 flex-1 break-words">{e.title}</span>
+            <span>{money(e.amount, curOf(bundle.currencies, e.currency))}</span>
+          </div>
+        ))}
+        <div className="flex min-h-14 items-center border-t border-line">
+          <a className="inline-flex min-h-11 items-center text-14 font-bold underline underline-offset-4" href={mapsViewUrl(item)} target="_blank" rel="noopener noreferrer">
+            구글 지도에서 사진 보기
+          </a>
+        </div>
+      </div>
+    </Sheet>
+  )
+}

@@ -25,8 +25,8 @@ export interface PhraseLanguage {
 export const PHRASE_LANGUAGES: PhraseLanguage[] = [
   { code: 'en', name: '영어', tts: 'en-US' },
   { code: 'ja', name: '일본어', tts: 'ja-JP' },
-  { code: 'zh-CN', name: '중국어(간체)', tts: 'zh-CN', note: '간체 기준입니다. 대만·홍콩은 번체를 씁니다.' },
-  { code: 'th', name: '태국어', tts: 'th-TH', note: '말끝에 남성은 "크랍", 여성은 "카"를 붙이면 공손합니다.' },
+  { code: 'zh-CN', name: '중국어(간체)', tts: 'zh-CN', note: '간체 기준이에요. 대만·홍콩은 번체를 써요.' },
+  { code: 'th', name: '태국어', tts: 'th-TH', note: '말끝에 남성은 "크랍", 여성은 "카"를 붙이면 공손해요.' },
   { code: 'vi', name: '베트남어', tts: 'vi-VN' },
   { code: 'es', name: '스페인어', tts: 'es-ES' },
   { code: 'fr', name: '프랑스어', tts: 'fr-FR' },

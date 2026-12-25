@@ -1,0 +1,198 @@
+import { use, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react'
+import { createPortal } from 'react-dom'
+import { Button, IconButton } from './Button'
+import { cx } from './cx'
+import { SheetCloseContext, SheetStackContext } from './overlay'
+
+const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])'
+
+export interface SheetProps {
+  title: ReactNode
+  /** 제목 아래 14px. 저절로 저장하는 시트는 `<SaveState status={...}/>` */
+  sub?: ReactNode
+  children: ReactNode
+  /** 아래에 붙는 단추들. 너비를 똑같이 나눈다 */
+  footer?: ReactNode
+  /** 주면 `<form>`이 되고 엔터로 부른다. 저장 단추는 `type="submit"` */
+  onSubmit?: () => void
+  /** `SheetHost` 밖에서 쓸 때만 필요하다 */
+  onClose?: () => void
+  /** 적던 것이 있으면 true. 바깥을 눌러도 닫지 않는다 */
+  dirty?: boolean
+  /** 확인창: 폭 360, 화면 가운데, `alertdialog` */
+  ask?: boolean
+  /** 화면을 가득 채운다(상대에게 크게 보여 주기) */
+  full?: boolean
+  /** 확인창의 안전한 단추처럼 처음 초점을 줄 곳. 안 주면 첫 입력 칸, 그것도 없으면 시트 */
+  initialFocus?: RefObject<HTMLElement | null>
+}
+
+/**
+ * 아래에서 올라오는 시트(PC는 가운데). 초점 가두기, Esc, 바깥 누르기, 뒤 화면 `inert`,
+ * 닫은 뒤 연 단추로 초점 돌리기를 한다.
+ */
+export function Sheet({ title, sub, children, footer, onSubmit, onClose, dirty, ask, full, initialFocus }: SheetProps) {
+  const stack = use(SheetStackContext)
+  const hostClose = use(SheetCloseContext)
+  if (!stack) throw new Error('Sheet must be inside NotifyProvider')
+  const id = useId()
+  const close = onClose ?? hostClose ?? (() => {})
+  const panel = useRef<HTMLElement>(null)
+  const [opener] = useState(() => document.activeElement as HTMLElement | null)
+  const restore = useRef<number | null>(null)
+  const { register } = stack
+
+  useLayoutEffect(() => register(id), [register, id])
+  // 로그인 화면이 덮은 동안에는 어느 시트도 맨 위가 아니다(`inert`, Esc와 Tab을 받지 않는다).
+  const isTop = !stack.covered && stack.stack.at(-1) === id
+
+  // 맨 위가 된 뒤에 옮긴다. 그 전에는 `inert`라 초점이 들어가지 않는다.
+  useEffect(() => {
+    const el = panel.current
+    if (!isTop || !el || el.contains(document.activeElement)) return
+    const target =
+      initialFocus?.current ??
+      el.querySelector<HTMLElement>('[data-autofocus], [data-sheet-body] input:not([type="date"]):not([type="time"]), [data-sheet-body] textarea') ??
+      el
+    target.focus({ preventScroll: true })
+  }, [isTop, initialFocus])
+
+  useEffect(() => {
+    // 개발 모드에서 효과가 두 번 돌 때 앞의 되돌리기를 거둔다.
+    if (restore.current !== null) clearTimeout(restore.current)
+    return () => {
+      // 아래 시트의 `inert`가 풀린 뒤에 돌려준다.
+      restore.current = window.setTimeout(() => {
+        if (opener?.isConnected) opener.focus({ preventScroll: true })
+      })
+    }
+  }, [opener])
+
+  const latest = useRef({ close, isTop })
+  useEffect(() => {
+    latest.current = { close, isTop }
+  })
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const el = panel.current
+      if (!latest.current.isTop || !el || e.defaultPrevented) return
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        latest.current.close()
+      } else if (e.key === 'Tab') {
+        const items = [...el.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((n) => n.offsetParent !== null)
+        const first = items[0]
+        const last = items.at(-1)
+        const at = document.activeElement
+        if (!first || !last) e.preventDefault()
+        else if (e.shiftKey && (at === first || at === el || !el.contains(at))) {
+          e.preventDefault()
+          last.focus()
+        } else if (!e.shiftKey && (at === last || !el.contains(at))) {
+          e.preventDefault()
+          first.focus()
+        }
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
+  const Panel = onSubmit ? 'form' : 'div'
+  const submit = onSubmit
+    ? (e: FormEvent) => {
+        e.preventDefault()
+        e.stopPropagation()
+        onSubmit()
+      }
+    : undefined
+
+  return createPortal(
+    <div
+      inert={!isTop}
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget && !dirty) {
+          e.preventDefault()
+          close()
+        }
+      }}
+      className={cx('fixed inset-x-0 top-0 z-50 flex h-(--vvh,100dvh) justify-center bg-[rgb(20_24_29/0.5)] md:items-center md:p-5', ask ? 'items-center px-5' : 'items-end')}
+    >
+      <Panel
+        ref={panel as RefObject<HTMLDivElement & HTMLFormElement>}
+        role={ask ? 'alertdialog' : 'dialog'}
+        aria-modal="true"
+        aria-labelledby={`${id}-title`}
+        tabIndex={-1}
+        noValidate={onSubmit ? true : undefined}
+        onSubmit={submit}
+        className={cx(
+          'flex w-full animate-sheet flex-col bg-paper shadow-sheet outline-none! md:rounded-sheet',
+          ask ? 'max-h-full max-w-90 rounded-sheet' : full ? 'h-full max-w-200' : 'max-h-[94%] max-w-140 rounded-t-sheet md:max-h-full',
+        )}
+      >
+        <div className="flex shrink-0 items-start gap-2 pt-3 pr-2.5 pb-2 pl-5">
+          <div className="min-w-0 flex-1 pt-1.75">
+            <h2 id={`${id}-title`} className="text-22 font-bold">{title}</h2>
+            {sub && <div className="text-14 text-ink-2">{sub}</div>}
+          </div>
+          <IconButton icon="close" label="닫기" onClick={close} />
+        </div>
+        {isTop && stack.note && (
+          <p role="status" className="mx-5 mb-1.5 shrink-0 rounded-ctl bg-ink px-3 py-2.5 text-14 text-white">
+            {stack.note}
+          </p>
+        )}
+        <div data-sheet-body className="min-h-0 overflow-x-hidden overflow-y-auto overscroll-contain px-5 pt-1 pb-5">
+          {children}
+        </div>
+        {footer && (
+          <div className="flex shrink-0 gap-2 border-t border-line px-5 pt-2.5 pb-[calc(16px+env(safe-area-inset-bottom))] *:min-w-max *:flex-[1_1_0]">
+            {footer}
+          </div>
+        )}
+      </Panel>
+    </div>,
+    document.body,
+  )
+}
+
+/**
+ * "지울까요?" 확인창. 처음 초점은 안전한 단추.
+ * `danger`면 확인 단추가 빨강이고 휴지통 그림이 붙는다.
+ */
+export function ConfirmSheet({ title, children, confirmLabel, cancelLabel = '그대로 두기', onConfirm, onClose, danger, busy, locked }: {
+  title: ReactNode
+  children?: ReactNode
+  confirmLabel: string
+  cancelLabel?: string
+  onConfirm: () => void
+  onClose?: () => void
+  danger?: boolean
+  busy?: boolean
+  locked?: boolean
+}) {
+  const hostClose = use(SheetCloseContext)
+  const safe = useRef<HTMLButtonElement>(null)
+  const close = onClose ?? hostClose ?? (() => {})
+  return (
+    <Sheet
+      ask
+      title={title}
+      onClose={close}
+      initialFocus={safe}
+      footer={
+        <>
+          <button ref={safe} type="button" onClick={close} className="min-h-12 rounded-ctl border-[1.5px] border-ink bg-paper px-4 py-2 font-bold">
+            {cancelLabel}
+          </button>
+          <Button variant={danger ? 'danger' : 'primary'} icon={danger ? 'trash' : undefined} busy={busy} locked={locked} onClick={onConfirm}>
+            {confirmLabel}
+          </Button>
+        </>
+      }
+    >
+      {children}
+    </Sheet>
+  )
+}

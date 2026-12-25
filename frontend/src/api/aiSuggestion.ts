@@ -1,4 +1,6 @@
 import { apiClient } from './client'
+import { pingReady } from './auth'
+import { retryUntil } from '../lib/connection'
 
 export type AreaScope = 'selected_only' | 'include_nearby'
 export type Pace = 'relaxed' | 'normal' | 'packed'
@@ -48,6 +50,11 @@ export interface TripSuggestionResult {
  * 중복 클릭을 막아야 한다.
  */
 export async function suggestTrips(input: TripSuggestionInput): Promise<TripSuggestionResult> {
+  // 콜드스타트와 AI 처리 시간이 겹치면 프록시 제한(120초)을 넘는다. 깨어난 것을 확인하고 보낸다.
+  const ready = await retryUntil({
+    attempt: async (timeoutMs) => ((await pingReady(timeoutMs)) ? true : null),
+  })
+  if (!ready) throw new Error('server is not ready')
   const { data } = await apiClient.post<TripSuggestionResult>('/api/ai/trip-suggestions', input, {
     timeout: 120_000,
   })
