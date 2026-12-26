@@ -138,7 +138,7 @@ function Form({ original, close }: { original: TripNote | null; close: () => voi
   return (
     <Sheet
       title={original && !gone ? '정보 고치기' : '정보 올리기'}
-      dirty={JSON.stringify(form) !== JSON.stringify(start)}
+      unsaved={gone || JSON.stringify(form) !== JSON.stringify(start)}
       onSubmit={() => void submit()}
       footer={
         <Button type="submit" variant="primary" locked={locked} busy={busy}>

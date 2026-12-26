@@ -169,7 +169,8 @@ export function NotifyProvider({ children }: { children: ReactNode }) {
       <SheetStackContext value={sheetStack}>
         {children}
         <Toast
-          text={visible ? (notice?.text ?? held?.text ?? null) : null}
+          // 시트 안에서 알린 말("저장했어요")은 시트가 닫히면 여기로 이어진다.
+          text={visible ? (notice?.text ?? note?.text ?? held?.text ?? null) : null}
           actions={[
             ...(notice?.action ? [{ label: notice.action.label, onClick: () => { setNotice(null); notice.action?.onClick() } }] : []),
             ...(notice && (notice.undo || notice.keys) ? [{ label: '되돌리기', onClick: () => void runUndo(notice) }] : []),

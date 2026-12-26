@@ -10,7 +10,7 @@ import { MiniRoute, RouteLine } from '../../components/ui/RouteLine'
 import { Empty, Gap, Row, Rows } from '../../components/ui/Row'
 import { ConfirmSheet, Sheet } from '../../components/ui/Sheet'
 import { DuoSign, PaySign, StationSign } from '../../components/ui/StationSign'
-import { Banner, Loading, Problem, SaveState } from '../../components/ui/Status'
+import { Banner, Loading, Problem } from '../../components/ui/Status'
 import { Leg, StopList, StopRow } from '../../components/ui/Stops'
 import { DayNo, PersonTag } from '../../components/ui/Tags'
 import { Ticket } from '../../components/ui/Ticket'
@@ -57,8 +57,6 @@ export default function PartsPage() {
               <TextButton>글자 단추</TextButton>
               <TextButton danger>지우기</TextButton>
               <IconButton icon="more" label="더보기" />
-              <SaveState status="saved" />
-              <SaveState status="failed" onRetry={() => {}} />
             </div>
           </div>
         </Part>

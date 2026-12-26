@@ -172,7 +172,10 @@ function Form({ original: opened, itemId, close }: { original: Expense | null; i
   }
   const payerName = draft.payer === null ? '누가' : nameOf(draft.payer)
 
-  const dirty = JSON.stringify(draft) !== JSON.stringify(start)
+  // 새로 적을 때는 고른 것(낸 사람, 수단)만으로는 묻지 않는다. "저장하고 하나 더" 뒤에도 그대로 남아 있다.
+  const unsaved = opened
+    ? gone || JSON.stringify(draft) !== JSON.stringify(start)
+    : (['amount', 'title', 'memo', 'base'] as const).some((k) => draft[k].trim() && draft[k] !== start[k])
 
   // --- 고르기 ---------------------------------------------------------------
   const toggle = (field: Field) => {
@@ -460,7 +463,7 @@ function Form({ original: opened, itemId, close }: { original: Expense | null; i
   return (
     <Sheet
       title={original ? '지출 고치기' : '지출 적기'}
-      dirty={dirty}
+      unsaved={unsaved}
       initialFocus={original ? curRef : amountRef}
       onSubmit={() => void submit(false)}
       footer={

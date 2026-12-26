@@ -1,5 +1,6 @@
 import { useNavigate } from 'react-router-dom'
 import { useLayers } from '../../hooks/useBackLayer'
+import { goBack } from '../../lib/backGuard'
 import { SHEET_TITLES } from './sheetNames'
 
 /**
@@ -12,6 +13,6 @@ export function useCloseSheets() {
   return (max = Infinity) => {
     let n = 0
     while (n < max && n < layers.length && Object.hasOwn(SHEET_TITLES, layers[layers.length - 1 - n].name)) n += 1
-    if (n) void navigate(-n)
+    if (n) goBack(navigate, n)
   }
 }

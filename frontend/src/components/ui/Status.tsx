@@ -48,24 +48,3 @@ export function Problem({ title, children, actions }: { title: string; children?
     </div>
   )
 }
-
-/** 저절로 저장하는 시트의 제목 아래 글(`useAutoText`, `Sheet`의 `sub`). */
-export function SaveState({ status, onRetry }: { status: 'idle' | 'saving' | 'saved' | 'failed'; onRetry?: () => void }) {
-  return (
-    <span role="status" className="inline-flex min-h-5 items-center gap-1 text-13 text-ink-2">
-      {status === 'saved' && <><Icon name="check" size={14} />저장했어요</>}
-      {status === 'saving' && '저장하는 중'}
-      {status === 'idle' && '저절로 저장돼요'}
-      {status === 'failed' && (
-        <>
-          저장하지 못했어요
-          {onRetry && (
-            <button type="button" onClick={onRetry} className="min-h-11 px-1 font-bold text-ink underline underline-offset-4">
-              다시 저장
-            </button>
-          )}
-        </>
-      )}
-    </span>
-  )
-}

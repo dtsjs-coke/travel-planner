@@ -13,6 +13,7 @@ import { useBackLayer, useLayers } from '../../../hooks/useBackLayer'
 import { useLeaveTo } from '../../../hooks/useLeaveTo'
 import { useNotify } from '../../../hooks/useNotify'
 import { useSave } from '../../../hooks/useSave'
+import { goBack } from '../../../lib/backGuard'
 import { longDate, nightsText, rangeText } from '../../../lib/dates'
 import { daysBetween } from '../../../lib/travelCalc'
 import type { TripBundle } from '../../../types/models'
@@ -83,7 +84,7 @@ export function ConfirmTripSheet({ value }: SheetViewProps) {
   const run = () => {
     // 먼저 화면을 나가야 "지워진 여행이에요"가 비치지 않는다.
     if (!inTrip) closeSheets()
-    else if (fromList) void navigate(-(layers.length + 1))
+    else if (fromList) goBack(navigate, layers.length + 1)
     else leaveTo(paths.list)
     void remove('trip', tripId, name)
   }
@@ -139,6 +140,7 @@ function EditForm({ bundle, readOnly }: { bundle: TripBundle; readOnly: boolean 
   const dirty = name !== trip.name || start !== (trip.start_date ?? '') || end !== (trip.end_date ?? '') || currency !== (trip.local_currency ?? trip.currency)
 
   const submit = async () => {
+    if (busy) return
     if (!name.trim()) return setError('여행 이름을 적어 주세요.')
     // 날짜를 정하지 않은 여행은 이름만 고칠 수도 있다.
     const undated = !start && !end && !trip.start_date && !trip.end_date
@@ -162,7 +164,7 @@ function EditForm({ bundle, readOnly }: { bundle: TripBundle; readOnly: boolean 
   return (
     <Sheet
       title="이름과 날짜 고치기"
-      dirty={dirty}
+      unsaved={dirty}
       onSubmit={() => void submit()}
       footer={
         <Button type="submit" variant="primary" busy={busy} locked={locked}>

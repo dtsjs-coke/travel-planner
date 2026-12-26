@@ -138,7 +138,7 @@ function Form({ item, close }: { item: ItineraryItem; close: () => void }) {
     <Sheet
       title="장소 고치기"
       onSubmit={() => void submit()}
-      dirty={moved || draft.name !== opened.name || draft.typeLabel !== opened.typeLabel}
+      unsaved={moved || draft.name !== opened.name || draft.typeLabel !== opened.typeLabel}
       footer={<Button type="submit" variant="primary" locked={locked} busy={sending}>저장</Button>}
     >
       <label className="mb-1.5 block text-14 font-bold" htmlFor="fix-name">이름</label>

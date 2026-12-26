@@ -51,7 +51,8 @@ function Screen({ bundle, result }: { bundle: TripBundle; result: CopyAwareResul
   const viewer = useViewer()
   const layers = useLayers()
   const [rawTab, setTab] = useTripTabLayer<TripTab>('plan')
-  const tab: TripTab = desktop && rawTab === 'map' ? 'plan' : rawTab
+  // 지출을 가린 동행은 지출 탭을 보다가도 일정으로 간다.
+  const tab: TripTab = (desktop && rawTab === 'map') || (bundle.expenses_hidden && rawTab === 'spend') ? 'plan' : rawTab
 
   const [values, setValues] = useState<Record<string, unknown>>({})
   const store = useMemo(() => ({ values, setValues }), [values])

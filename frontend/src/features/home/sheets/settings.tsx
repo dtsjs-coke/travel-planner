@@ -1,5 +1,6 @@
 /** `who`, `settings` */
 import { useQueryClient } from '@tanstack/react-query'
+import { useState } from 'react'
 import { updatePerson } from '../../../api/people'
 import { updateSettings, type SettingsUpdateInput } from '../../../api/settings'
 import { Button } from '../../../components/ui/Button'
@@ -7,15 +8,12 @@ import { Chip } from '../../../components/ui/Chip'
 import { inputClass } from '../../../components/ui/inputClass'
 import { Row, Rows } from '../../../components/ui/Row'
 import { Sheet } from '../../../components/ui/Sheet'
-import { SaveState } from '../../../components/ui/Status'
 import { SwitchRow } from '../../../components/ui/Toggle'
 import { useAuth } from '../../../context/AuthContext'
-import { useAutoText, type AutoStatus } from '../../../hooks/useAutoText'
 import { useBackLayer } from '../../../hooks/useBackLayer'
 import { useNotify } from '../../../hooks/useNotify'
 import { ro } from '../../../lib/korean'
 import { useWhoAmI } from '../../../hooks/useWhoAmI'
-import type { Person } from '../../../types/models'
 import type { SheetViewProps } from '../../shell/sheets'
 import { useCloseSheets } from '../../shell/useCloseSheets'
 import { settingsKey, usePeople, useSettings } from '../queries'
@@ -51,7 +49,7 @@ export function WhoSheet({ close }: SheetViewProps) {
   )
 }
 
-export function SettingsSheet() {
+export function SettingsSheet({ close }: SheetViewProps) {
   const people = usePeople()
   const settings = useSettings()
   const me = useWhoAmI(people.data)
@@ -61,6 +59,28 @@ export function SettingsSheet() {
   const tools = useBackLayer('tools')
   const closeSheets = useCloseSheets()
   const members = people.data?.filter((p) => p.is_member) ?? []
+  const refresh = useRefreshPeople()
+  const { say } = useNotify()
+  /** 고친 이름만(id → 이름) */
+  const [names, setNames] = useState<Record<number, string>>({})
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const renamed = members.filter((p) => names[p.id] !== undefined && names[p.id].trim() !== p.name)
+
+  const saveNames = async () => {
+    if (busy) return
+    if (!renamed.length) return close()
+    if (renamed.some((p) => !names[p.id].trim())) return setError('이름을 적어 주세요.')
+    setBusy(true)
+    const done = await save(async () => {
+      for (const p of renamed) await updatePerson(p.id, { name: names[p.id].trim() })
+    })
+    if (done.ok) await refresh()
+    setBusy(false)
+    if (!done.ok) return
+    close()
+    say('이름을 바꿨어요')
+  }
 
   const change = (input: SettingsUpdateInput) =>
     void save(async () => {
@@ -68,7 +88,12 @@ export function SettingsSheet() {
     })
 
   return (
-    <Sheet title="설정">
+    <Sheet
+      title="설정"
+      unsaved={renamed.length > 0}
+      onSubmit={() => void saveNames()}
+      footer={renamed.length > 0 && <Button type="submit" variant="primary" locked={locked} busy={busy}>이름 저장</Button>}
+    >
       {!isViewer && (
         <>
           <p className="mb-2 text-14 font-bold">이 기기를 쓰는 사람</p>
@@ -82,9 +107,22 @@ export function SettingsSheet() {
           <p className="mt-5 mb-2 text-14 font-bold">이름 바꾸기</p>
           <div className="grid grid-cols-2 gap-2">
             {members.map((p, i) => (
-              <NameInput key={p.id} person={p} label={`${i + 1}번째 사람 이름`} />
+              <input
+                key={p.id}
+                aria-label={`${i + 1}번째 사람 이름`}
+                className={inputClass}
+                maxLength={10}
+                autoComplete="off"
+                readOnly={locked}
+                value={names[p.id] ?? p.name}
+                onChange={(e) => {
+                  setError('')
+                  setNames((all) => ({ ...all, [p.id]: e.target.value }))
+                }}
+              />
             ))}
           </div>
+          {error && <p role="alert" className="mt-2 text-14 font-bold text-red">{error}</p>}
         </>
       )}
       <Rows className={isViewer ? '-mx-5' : '-mx-5 mt-5 border-t border-line'}>
@@ -118,37 +156,5 @@ export function SettingsSheet() {
         />
       </Rows>
     </Sheet>
-  )
-}
-
-/** 적다가 쉬면 저장한다. 비우면 저장하지 않고, 나갈 때 원래 이름이 남는다. */
-function NameInput({ person, label }: { person: Person; label: string }) {
-  const { save, locked } = useAppSave()
-  const refresh = useRefreshPeople()
-  const auto = useAutoText(person.name, async (value) => {
-    const name = value.trim()
-    if (!name || name === person.name) return true
-    const done = await save(() => updatePerson(person.id, { name }))
-    if (done.ok) await refresh()
-    return done.ok
-  })
-  const status: AutoStatus = auto.status
-  return (
-    <label className="min-w-0">
-      <span className="sr-only">{label}</span>
-      <input
-        className={inputClass}
-        maxLength={10}
-        value={auto.text}
-        readOnly={locked}
-        onChange={(e) => auto.setText(e.target.value)}
-        onBlur={() => void auto.flush()}
-      />
-      {status !== 'idle' && (
-        <span className="text-13 text-ink-2">
-          <SaveState status={status} onRetry={() => void auto.flush()} />
-        </span>
-      )}
-    </label>
   )
 }

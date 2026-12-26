@@ -42,7 +42,7 @@ export function TripHeader() {
 
 /** 아래 탭(PC는 머리 오른쪽). 휴대폰의 "지도"는 `map`과 `find`에서 모두 켜진다. */
 export function TripTabs({ mapTab, unseen }: { mapTab: 'map' | 'find'; unseen: number }) {
-  const { tab, setTab } = useTrip()
+  const { tab, setTab, bundle } = useTrip()
   const desktop = useIsDesktop()
   const viewer = useViewer()
   const items: { value: TripTab; icon: IconName; label: string; on: boolean }[] = [
@@ -51,10 +51,10 @@ export function TripTabs({ mapTab, unseen }: { mapTab: 'map' | 'find'; unseen: n
       ? { value: 'find', icon: 'map', label: viewer ? '담은 곳' : '주변 찾기', on: tab === 'find' }
       : { value: mapTab, icon: 'map', label: '지도', on: tab === 'map' || tab === 'find' },
     { value: 'prep', icon: 'prep', label: '준비', on: tab === 'prep' },
-    { value: 'spend', icon: 'receipt', label: '지출', on: tab === 'spend' },
+    ...(bundle.expenses_hidden ? [] : [{ value: 'spend' as const, icon: 'receipt' as const, label: '지출', on: tab === 'spend' }]),
   ]
   return (
-    <nav aria-label="여행 메뉴" className="grid shrink-0 grid-cols-4 border-t border-line bg-paper pb-[env(safe-area-inset-bottom)] md:col-start-2 md:row-start-1 md:flex md:gap-1 md:border-t-0 md:border-b md:px-5">
+    <nav aria-label="여행 메뉴" className="grid shrink-0 auto-cols-fr grid-flow-col border-t border-line bg-paper pb-[env(safe-area-inset-bottom)] md:col-start-2 md:row-start-1 md:flex md:gap-1 md:border-t-0 md:border-b md:px-5">
       {items.map((item) => (
         <button
           key={item.icon}

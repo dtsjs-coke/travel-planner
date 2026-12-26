@@ -1,5 +1,6 @@
 import { use, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
+import { guardBack } from '../../lib/backGuard'
 import { Button, IconButton } from './Button'
 import { cx } from './cx'
 import { SheetCloseContext, SheetStackContext } from './overlay'
@@ -8,7 +9,7 @@ const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled), select:
 
 export interface SheetProps {
   title: ReactNode
-  /** 제목 아래 14px. 저절로 저장하는 시트는 `<SaveState status={...}/>` */
+  /** 제목 아래 14px */
   sub?: ReactNode
   children: ReactNode
   /** 아래에 붙는 단추들. 너비를 똑같이 나눈다 */
@@ -17,7 +18,12 @@ export interface SheetProps {
   onSubmit?: () => void
   /** `SheetHost` 밖에서 쓸 때만 필요하다 */
   onClose?: () => void
-  /** 적던 것이 있으면 true. 바깥을 눌러도 닫지 않는다 */
+  /**
+   * 저장하지 않은 것이 있으면 true. 닫기, 바깥 누르기, Esc, 뒤로 가기에서 저장할지 묻는다.
+   * "저장"은 `onSubmit`을 부르므로, 저장한 뒤 닫는 일은 `onSubmit`이 한다.
+   */
+  unsaved?: boolean
+  /** 저장할 것은 아니지만 적던 것이 있으면 true(찾기, 번역). 바깥을 눌러도 닫지 않는다 */
   dirty?: boolean
   /** 확인창: 폭 360, 화면 가운데, `alertdialog` */
   ask?: boolean
@@ -31,12 +37,16 @@ export interface SheetProps {
  * 아래에서 올라오는 시트(PC는 가운데). 초점 가두기, Esc, 바깥 누르기, 뒤 화면 `inert`,
  * 닫은 뒤 연 단추로 초점 돌리기를 한다.
  */
-export function Sheet({ title, sub, children, footer, onSubmit, onClose, dirty, ask, full, initialFocus }: SheetProps) {
+export function Sheet({ title, sub, children, footer, onSubmit, onClose, unsaved, dirty, ask, full, initialFocus }: SheetProps) {
   const stack = use(SheetStackContext)
   const hostClose = use(SheetCloseContext)
   if (!stack) throw new Error('Sheet must be inside NotifyProvider')
   const id = useId()
-  const close = onClose ?? hostClose ?? (() => {})
+  const leave = onClose ?? hostClose ?? (() => {})
+  const [asking, setAsking] = useState(false)
+  // 묻는 사이에 저장할 것이 없어지면 거둔다.
+  if (asking && !unsaved) setAsking(false)
+  const close = () => (unsaved ? setAsking(true) : leave())
   const panel = useRef<HTMLElement>(null)
   const [opener] = useState(() => document.activeElement as HTMLElement | null)
   const restore = useRef<number | null>(null)
@@ -68,10 +78,19 @@ export function Sheet({ title, sub, children, footer, onSubmit, onClose, dirty, 
     }
   }, [opener])
 
-  const latest = useRef({ close, isTop })
+  const latest = useRef({ close, isTop, onSubmit })
   useEffect(() => {
-    latest.current = { close, isTop }
+    latest.current = { close, isTop, onSubmit }
   })
+  const holding = !!unsaved && isTop
+  useEffect(() => (holding ? guardBack(() => setAsking(true)) : undefined), [holding])
+  // 새로 고침이나 탭 닫기는 브라우저가 묻는다.
+  useEffect(() => {
+    if (!unsaved) return
+    const stay = (e: BeforeUnloadEvent) => e.preventDefault()
+    window.addEventListener('beforeunload', stay)
+    return () => window.removeEventListener('beforeunload', stay)
+  }, [unsaved])
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const el = panel.current
@@ -107,13 +126,15 @@ export function Sheet({ title, sub, children, footer, onSubmit, onClose, dirty, 
       }
     : undefined
 
-  return createPortal(
+  const sheet = createPortal(
     <div
       inert={!isTop}
       onMouseDown={(e) => {
         if (e.target === e.currentTarget && !dirty) {
           e.preventDefault()
-          close()
+          // 같은 누름이 방금 뜬 창의 단추까지 누르지 않게 한 박자 늦춘다.
+          if (unsaved) setTimeout(close)
+          else close()
         }
       }}
       className={cx('fixed inset-x-0 top-0 z-50 flex h-(--vvh,100dvh) justify-center bg-[rgb(20_24_29/0.5)] md:items-center md:p-5', ask ? 'items-center px-5' : 'items-end')}
@@ -154,6 +175,42 @@ export function Sheet({ title, sub, children, footer, onSubmit, onClose, dirty, 
       </Panel>
     </div>,
     document.body,
+  )
+  return (
+    <>
+      {sheet}
+      {asking && (
+        <AskSave
+          onSave={() => {
+            setAsking(false)
+            // 초점을 돌려준 뒤에 부른다. 빈 칸이 있으면 `onSubmit`이 그 칸으로 초점을 옮긴다.
+            setTimeout(() => setTimeout(() => latest.current.onSubmit?.()))
+          }}
+          onDiscard={leave}
+          onStay={() => setAsking(false)}
+        />
+      )}
+    </>
+  )
+}
+
+/** 저장하지 않고 떠나려 할 때 묻는 창. 떠 있는 동안의 뒤로 가기는 "계속 적기"다. */
+export function AskSave({ onSave, onDiscard, onStay }: { onSave: () => void; onDiscard: () => void; onStay: () => void }) {
+  const covered = use(SheetStackContext)?.covered
+  const stay = useRef(onStay)
+  useEffect(() => {
+    stay.current = onStay
+  })
+  useEffect(() => (covered ? undefined : guardBack(() => stay.current())), [covered])
+  return (
+    <Sheet ask title="저장할까요?" onClose={onStay}>
+      <p>적은 내용을 아직 저장하지 않았어요.</p>
+      <div className="mt-5 flex flex-col gap-2">
+        <Button variant="primary" data-autofocus onClick={onSave}>저장</Button>
+        <Button onClick={onDiscard}>저장 안 함</Button>
+        <Button onClick={onStay}>계속 적기</Button>
+      </div>
+    </Sheet>
   )
 }
 

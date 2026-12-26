@@ -315,6 +315,8 @@ export interface TripBundle {
   currencies: Currency[]
   expenses: Expense[]
   expense_summary: ExpenseSummary
+  /** 동행에게 지출을 보이지 않기로 했다(지출은 빈 채로 온다) */
+  expenses_hidden?: boolean
   checklist: ChecklistItem[]
   notes: TripNote[]
   saved_places: SavedPlace[]

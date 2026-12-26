@@ -1,5 +1,6 @@
 import { useCallback, useLayoutEffect, useRef } from 'react'
 import { useLocation, useNavigate, type Location, type NavigateFunction } from 'react-router-dom'
+import { goBack } from '../lib/backGuard'
 import { closeLayer, layersAboveTab, openLayer, readLayers, swapLayer, type LayerAction } from '../lib/backLayers'
 
 // 닫기를 두 번 눌러 화면까지 빠져나가지 않게, 이미 뒤로 가는 중인 항목을 기억한다.
@@ -21,7 +22,7 @@ function perform(action: LayerAction, location: Location, navigate: NavigateFunc
     leavingKey = location.key
     // 같은 항목으로 다시 돌아온 뒤에도 닫히게 푼다.
     window.addEventListener('popstate', () => (leavingKey = null), { once: true })
-    void navigate(-action.steps)
+    goBack(navigate, action.steps)
     return
   }
   const { pathname, search, hash } = location
@@ -114,7 +115,7 @@ export function useTripTabLayer<T extends string>(defaultTab: T) {
       },
       { once: true },
     )
-    void navigate(-extra)
+    goBack(navigate, extra)
   }
   return [tab, setTab] as const
 }

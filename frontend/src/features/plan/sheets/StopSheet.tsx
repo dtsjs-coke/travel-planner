@@ -1,16 +1,16 @@
-/** `stop`(value 장소 id): 적는 것은 저절로 저장한다. */
-import type { CSSProperties } from 'react'
-import { moveItem, reorderItems, updateItem, type ItemUpdateInput } from '../../../api/items'
+/** `stop`(value 장소 id): 메모와 시각은 저장 단추로, 누르는 것(다녀왔어요, 꼭 갈 곳, 옮기기)은 바로 저장한다. */
+import { useState, type CSSProperties } from 'react'
+import { moveItem, reorderItems, updateItem } from '../../../api/items'
+import { getTripBundle } from '../../../api/trips'
 import { Button, LinkButton, TextButton } from '../../../components/ui/Button'
 import { Chip } from '../../../components/ui/Chip'
 import { TextAreaField } from '../../../components/ui/Field'
 import { Star, Icon } from '../../../components/ui/Icon'
 import { inputClass } from '../../../components/ui/inputClass'
 import { cx } from '../../../components/ui/cx'
-import { Sheet } from '../../../components/ui/Sheet'
-import { SaveState } from '../../../components/ui/Status'
-import { useAutoText } from '../../../hooks/useAutoText'
+import { AskSave, Sheet } from '../../../components/ui/Sheet'
 import { useBackLayer } from '../../../hooks/useBackLayer'
+import { useEdits } from '../../../hooks/useEdits'
 import { useNotify } from '../../../hooks/useNotify'
 import { longDate } from '../../../lib/dates'
 import { dayColor } from '../../../lib/dayColors'
@@ -19,6 +19,8 @@ import { lockReason } from '../../../lib/lockReason'
 import { directionsUrl } from '../../../lib/travelText'
 import { useAuth, useViewer } from '../../../context/AuthContext'
 import type { ItineraryItem } from '../../../types/models'
+import { Clash } from '../../prep/Clash'
+import { GONE } from '../../prep/edits'
 import type { SheetViewProps } from '../../shell/sheets'
 import { useTrip, useTripSave } from '../../shell/tripContext'
 import { baseMoney, curOf, money } from '../../spend/money'
@@ -42,28 +44,56 @@ export function StopSheet({ value, close }: SheetViewProps) {
   return <Stop key={found.item.id} item={found.item} dayIndex={found.dayIndex} index={found.index} close={close} />
 }
 
+const formOf = (item: ItineraryItem) => ({ notes: item.notes ?? '', start_time: item.start_time?.slice(0, 5) ?? '' })
+type Fields = ReturnType<typeof formOf>
+const inputOf = ({ start_time, ...rest }: Partial<Fields>) => ({ ...rest, ...(start_time !== undefined && { start_time: start_time || null }) })
+
 function Stop({ item, dayIndex, index, close }: { item: ItineraryItem; dayIndex: number; index: number; close: () => void }) {
   const { bundle, days, status, result } = useTrip()
   const { save, blocked, locked } = useTripSave()
   const { visit, must } = useStopToggles()
-  const { remove, show } = useNotify()
+  const { remove, show, say } = useNotify()
   const { online, canEdit } = useAuth()
   const spend = useBackLayer('spend')
   const fix = useBackLayer('stopfix')
   const [, setFixDraft] = useRegDraft()
-  const openFix = () => {
-    if (blocked()) return
-    // 앞에 적다 만 것은 버리고, 적던 메모는 먼저 저장한다.
-    setFixDraft(undefined)
-    void memo.flush()
-    void time.flush()
-    fix.open(String(item.id))
+  const { form, set, unsaved, busy, clash, submit, settle, reset } = useEdits({
+    initial: formOf(item),
+    read: async () => {
+      const latest = findItem((await getTripBundle(bundle.trip.id)).days, item.id)
+      return latest && formOf(latest.item)
+    },
+    send: (patch) => updateItem(item.id, inputOf(patch)),
+    save,
+  })
+  /** 저장했으면 되돌릴 앞의 값, 아니면 null */
+  const store = async (base?: Fields) => {
+    if (busy || blocked()) return null
+    const before = await submit(base)
+    if (before !== GONE) return before
+    say('지워진 장소예요.')
+    return null
   }
-  const patch = async (input: ItemUpdateInput) => (await save(() => updateItem(item.id, input))).ok
-  const memo = useAutoText(item.notes ?? '', (text) => patch({ notes: text }))
-  const time = useAutoText(item.start_time?.slice(0, 5) ?? '', (text) => patch({ start_time: text || null }))
-  const status2 = [memo.status, time.status]
-  const saving = status2.includes('failed') ? 'failed' : status2.includes('saving') ? 'saving' : status2.includes('saved') ? 'saved' : 'idle'
+  const saveAndClose = async (base?: Fields) => {
+    const before = await store(base)
+    if (!before) return
+    close()
+    if (Object.keys(before).length) show({ text: `${cut(item.title)} 저장했어요`, undo: async () => (await save(() => updateItem(item.id, inputOf(before)))).ok })
+  }
+
+  // 이 시트를 떠나는 단추: 적던 것이 있으면 먼저 묻고, 답한 뒤에 하려던 일을 한다.
+  const [next, setNext] = useState<(() => void) | null>(null)
+  const settleFirst = (go: () => void) => {
+    if (blocked()) return
+    if (unsaved) setNext(() => go)
+    else go()
+  }
+  const openFix = () =>
+    settleFirst(() => {
+      // 앞에 적다 만 것은 버린다.
+      setFixDraft(undefined)
+      fix.open(String(item.id))
+    })
   const canVisit = status.phase === 'ongoing' || status.phase === 'past'
   const spent = bundle.expenses.filter((e) => e.itinerary_item_id === item.id)
 
@@ -90,18 +120,10 @@ function Stop({ item, dayIndex, index, close }: { item: ItineraryItem; dayIndex:
   return (
     <Sheet
       title={item.title}
-      sub={
-        <>
-          <span className="block break-words">{sub}</span>
-          <SaveState
-            status={saving}
-            onRetry={() => {
-              void memo.flush()
-              void time.flush()
-            }}
-          />
-        </>
-      }
+      sub={<span className="block break-words">{sub}</span>}
+      unsaved={unsaved}
+      onSubmit={() => void saveAndClose()}
+      footer={<Button type="submit" variant="primary" locked={locked} busy={busy}>{busy ? '저장하는 중' : '저장'}</Button>}
     >
       <LinkButton data-autofocus variant="primary" wide icon="nav" href={directionsUrl(item)}>길찾기</LinkButton>
       <div className={cx('mt-2 grid gap-2', canVisit && 'grid-cols-2 narrow:grid-cols-1')}>
@@ -130,12 +152,20 @@ function Stop({ item, dayIndex, index, close }: { item: ItineraryItem; dayIndex:
       )}
       {(locked || result.readOnly) && !canEdit && <p className="mt-3 text-13 text-ink-2">{lockReason(online, canEdit)}</p>}
       <div className="mt-5">
-        <TextAreaField label="메모" rows={2} maxLength={2000} placeholder="기억해 둘 것" readOnly={locked} value={memo.text} onChange={(e) => memo.setText(e.target.value)} onBlur={() => void memo.flush()} />
+        <TextAreaField label="메모" rows={2} maxLength={2000} placeholder="기억해 둘 것" readOnly={locked} value={form.notes} onChange={(e) => set({ notes: e.target.value })} />
       </div>
       <div className="mt-3.5 flex min-h-14 items-center gap-3 border-t border-line">
         <label htmlFor="stop-time" className="min-w-0 flex-1 font-bold whitespace-nowrap">시각</label>
-        <input id="stop-time" type="time" className={cx(inputClass, 'w-40! shrink-0')} readOnly={locked} value={time.text} onChange={(e) => time.setText(e.target.value)} onBlur={() => void time.flush()} />
+        <input id="stop-time" type="time" className={cx(inputClass, 'w-40! shrink-0')} readOnly={locked} value={form.start_time} onChange={(e) => set({ start_time: e.target.value })} />
       </div>
+      {clash && (
+        <Clash
+          name={item.title}
+          rows={clash.keys.map((k) => ({ label: k === 'notes' ? '메모' : '시각', value: clash.theirs[k] }))}
+          onMine={() => void saveAndClose(settle(false))}
+          onTheirs={() => void settle(true)}
+        />
+      )}
       {spent.map((e) => (
         <div key={e.id} className="flex min-h-14 items-center gap-3 border-t border-line">
           <span className="min-w-0 flex-1 break-words">{e.title}</span>
@@ -162,7 +192,7 @@ function Stop({ item, dayIndex, index, close }: { item: ItineraryItem; dayIndex:
                 disabled={i === dayIndex || locked}
                 aria-label={`${i + 1}일차로 옮기기, ${longDate(d.date)}`}
                 aria-current={i === dayIndex || undefined}
-                onClick={() => void move(i)}
+                onClick={() => settleFirst(() => void move(i))}
                 className="group grid size-11 place-items-center rounded-ctl disabled:not-aria-[current]:opacity-40"
                 style={{ '--c': dayColor(i) } as CSSProperties}
               >
@@ -194,6 +224,20 @@ function Stop({ item, dayIndex, index, close }: { item: ItineraryItem; dayIndex:
           지우기
         </TextButton>
       </div>
+      {next && (
+        <AskSave
+          onSave={() => {
+            setNext(null)
+            void store().then((before) => before && next())
+          }}
+          onDiscard={() => {
+            setNext(null)
+            reset()
+            next()
+          }}
+          onStay={() => setNext(null)}
+        />
+      )}
     </Sheet>
   )
 }

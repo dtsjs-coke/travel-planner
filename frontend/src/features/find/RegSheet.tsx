@@ -193,7 +193,8 @@ function Form({ saved, close }: { saved?: SavedPlace; close: () => void }) {
 
   /** `base`는 고치기를 시작할 때의 값. "내 내용으로 저장"은 바뀐 칸의 기준을 옮겨서 부른다. */
   const submit = async (base = draft.base) => {
-    if (sending.current || draft.reading || blocked()) return
+    if (sending.current || blocked()) return
+    if (draft.reading) return say('링크를 읽고 있어요. 잠시 뒤에 다시 눌러 주세요.')
     const title = typed
     if (!title) return setError('이름을 적어 주세요.')
     if (isLink) return setError('이름 칸에 링크가 있어요. "링크에서 위치 찾기"를 눌러 주세요.')
@@ -279,6 +280,13 @@ function Form({ saved, close }: { saved?: SavedPlace; close: () => void }) {
     return base
   }
 
+  const was = saved && { ...patchOf(saved), ...draft.base }
+  const unsaved =
+    gone ||
+    (was
+      ? typed !== was.title || draft.memo.trim() !== (was.memo ?? '') || draft.url.trim() !== (was.url ?? '') || draft.categoryId !== was.category_id || draft.lat !== was.lat || draft.lng !== was.lng
+      : !!(typed || draft.memo.trim() || draft.url.trim() || draft.lat !== null))
+
   const rowClass = 'flex min-h-12 w-full items-center gap-3 py-2 text-left hover:bg-ground focus-visible:-outline-offset-3'
 
   return (
@@ -286,7 +294,7 @@ function Form({ saved, close }: { saved?: SavedPlace; close: () => void }) {
       title={editing ? '담은 곳 고치기' : '직접 등록'}
       sub={saved ? undefined : '이름으로 찾거나, 웹에서 찾은 주소를 붙여 넣어요.'}
       onSubmit={() => void submit()}
-      dirty={draft.name !== first.name || draft.memo !== first.memo || draft.url !== first.url}
+      unsaved={unsaved}
       footer={
         <Button type="submit" variant="primary" locked={locked} disabled={draft.reading}>
           {gone ? '새로 담기' : saved ? '저장' : '담아 두기'}

@@ -147,6 +147,7 @@ function PersonForm({ value, person, readOnly }: { value: string; person: { id: 
   const [busy, setBusy] = useState(false)
 
   const submit = async () => {
+    if (busy) return
     const trimmed = name.trim()
     if (!trimmed) return setError('이름을 적어 주세요.')
     setBusy(true)
@@ -162,7 +163,7 @@ function PersonForm({ value, person, readOnly }: { value: string; person: { id: 
   return (
     <Sheet
       title="이름 고치기"
-      dirty={name !== person.name}
+      unsaved={name !== person.name}
       onSubmit={() => void submit()}
       footer={
         <Button type="submit" variant="primary" busy={busy} locked={locked}>

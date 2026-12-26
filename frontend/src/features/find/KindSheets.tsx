@@ -123,7 +123,7 @@ function KindForm({ editing, fromReg, close }: { editing?: Choice; fromReg?: boo
     <Sheet
       title={editing ? '종류 고치기' : '새 종류'}
       onSubmit={() => void submit()}
-      dirty={name !== (editing?.name ?? '')}
+      unsaved={start ? changedKeys(start, { name, color, icon }).length > 0 : !!name.trim()}
       footer={
         <Button type="submit" variant="primary" locked={locked} busy={busy}>
           {editing ? '저장' : '만들기'}
