@@ -130,7 +130,7 @@ class ManageTest(ViewCodeCase):
     def test_create_read_rotate_and_turn_off(self):
         other = self.make_trip()["id"]
         url = self.code_url(other)
-        self.assertEqual(self.ok(self.client.get(url)), {"code": None, "created_at": None})
+        self.assertEqual(self.ok(self.client.get(url)), {"code": None, "created_at": None, "show_expenses": True})
         self.ok(self.client.delete(url), 204)  # 없어도 204
 
         made = self.ok(self.client.put(url))
@@ -148,12 +148,26 @@ class ManageTest(ViewCodeCase):
         self.assertIsNotNone(self.ok(self.client.post(f"{url}/rotate"))["code"])  # 없으면 만든다
         self.assertEqual(self.make_code(self.id), self.code)  # 다른 여행은 그대로
 
+    def test_choose_to_show_expenses(self):
+        url = self.code_url(self.make_trip()["id"])
+        self.assertEqual(self.client.patch(url, json={"show_expenses": False}).status_code, 404)  # 아직 코드가 없다
+        made = self.ok(self.client.put(url, json={"show_expenses": False}))
+        self.assertFalse(made["show_expenses"])
+        self.assertEqual(self.ok(self.client.put(url, json={"show_expenses": True})), made)  # 이미 있으면 그대로
+        self.assertFalse(self.ok(self.client.post(f"{url}/rotate"))["show_expenses"])  # 코드를 바꿔도 남는다
+        code = self.ok(self.client.get(url))["code"]
+        shown = self.ok(self.client.patch(url, json={"show_expenses": True}))
+        self.assertEqual((shown["code"], shown["show_expenses"]), (code, True))  # 보낸 링크는 그대로
+        self.assertEqual(self.ok(self.client.get(url)), shown)
+        self.ok(self.client.delete(url), 204)
+        self.assertTrue(self.ok(self.client.get(url))["show_expenses"])
+
     def test_missing_and_deleted_trips(self):
         self.ok(self.client.delete(f"/api/trips/{self.id}"), 204)
         for trip_id in (999, self.id):
             url = self.code_url(trip_id)
-            for method, path in (("GET", url), ("PUT", url), ("POST", f"{url}/rotate"), ("DELETE", url)):
-                self.assertEqual(self.client.request(method, path).status_code, 404, (method, path))
+            for method, path in (("GET", url), ("PUT", url), ("PATCH", url), ("POST", f"{url}/rotate"), ("DELETE", url)):
+                self.assertEqual(self.client.request(method, path, json={}).status_code, 404, (method, path))
 
     def test_copy_does_not_copy_the_code(self):
         copy = self.ok(
@@ -513,6 +527,35 @@ class NothingLeaksTest(ViewCodeCase):
                 self.assertEqual(body[key], full[key], key)
         # 편집자는 보관된 것과 다른 여행의 것까지 그대로 받는다.
         self.assertIn("B-payer", [p["name"] for p in full["people"]])
+
+    def test_hidden_expenses_never_reach_viewers(self):
+        used = self.fill()["A"]
+        item = self.make_item(self.trip["days"][0]["id"], "식당", cost_amount=7777, cost_currency="JPY", paid_by="participant_1")
+        viewer, url = self.viewer(), f"/api/trips/{self.id}/bundle"
+        self.assertEqual([e["title"] for e in self.ok(viewer.get(url))["expenses"]].count("저녁"), 1)
+        full = self.ok(self.client.get(url))
+        self.ok(self.client.patch(self.code_url(self.id), json={"show_expenses": False}))
+
+        response = viewer.get(url)  # 이미 들어와 있던 기기도 바로 달라진다
+        body = self.ok(response)
+        self.assertTrue(body["expenses_hidden"])
+        self.assertEqual((body["expenses"], body["expense_summary"]["total"]), ([], 0))
+        self.assertEqual(body["expense_summary"].keys(), full["expense_summary"].keys())
+        self.assertTrue(all(not p["paid"] and not p["share"] for p in body["expense_summary"]["people"]))
+        shown = next(i for d in body["days"] for i in d["items"] if i["id"] == item["id"])
+        self.assertEqual((shown["cost_amount"], shown["cost_currency"], shown["paid_by"]), (None, None, None))
+        # 지출에만 나오는 이름과 금액은 어디에도 없다.
+        for word in ("7777", "저녁", "A-payment_method", "A-expense_category"):
+            self.assertNotIn(word, response.text)
+        self.assertNotIn(used["currencies"][2], {c["code"] for c in body["currencies"]})
+        # 나머지는 그대로다.
+        for key in ("trip", "participants", "checklist", "notes", "saved_places"):
+            self.assertEqual(body[key], full[key], key)
+        self.assertNotIn("7777", viewer.get(f"/api/trips/{self.id}/export.ics").text)
+        self.assertNotIn("7777", viewer.get("/api/trips").text)
+        # 편집자에게는 모두 보인다.
+        mine = self.ok(self.client.get(url))
+        self.assertEqual((mine["expenses"], mine["expenses_hidden"]), (full["expenses"], False))
 
     def test_empty_trip(self):
         body = self.ok(self.viewer().get(f"/api/trips/{self.id}/bundle"))

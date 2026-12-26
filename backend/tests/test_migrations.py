@@ -101,6 +101,15 @@ class MigrationTest(unittest.TestCase):
         self.assertEqual((self.sql(dump), self.sql("SELECT * FROM trip")), (schema, trips))
         self.assertEqual(self.sql("SELECT COUNT(*) FROM trip_view_code"), [(0,)])
 
+    def test_old_view_codes_keep_showing_expenses(self):
+        self.seed()
+        self.upgrade("a4d8e6b13c75")
+        insert = "INSERT INTO trip_view_code (trip_id, code, key, created_at) VALUES (?, ?, 'k', '2026-01-01')"
+        self.sql(insert, (1, "aaaa2222"))
+        self.upgrade()
+        self.sql(insert, (2, "bbbb3333"))  # 옛 서버가 새 스키마에 적을 때
+        self.assertEqual(self.sql("SELECT trip_id, show_expenses FROM trip_view_code ORDER BY 1"), [(1, 1), (2, 1)])
+
     def test_without_settings_row(self):
         self.seed()
         self.sql("DELETE FROM app_settings")

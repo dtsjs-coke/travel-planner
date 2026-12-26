@@ -62,8 +62,16 @@ def _new_values() -> dict:
     }
 
 
-def _read(values: Mapping) -> ViewCodeRead:
-    return ViewCodeRead(code=values["code"], created_at=values["created_at"])
+def read_view_code(db: Session, trip_id: int) -> ViewCodeRead:
+    row = db.get(TripViewCode, trip_id)
+    if row is None:
+        return ViewCodeRead(code=None, created_at=None)
+    return ViewCodeRead(code=row.code, created_at=row.created_at, show_expenses=row.show_expenses)
+
+
+def shows_expenses(db: Session, trip_id: int) -> bool:
+    """동행에게 지출을 보일지. 그사이 코드를 껐으면 보이지 않는다."""
+    return bool(db.exec(select(TripViewCode.show_expenses).where(TripViewCode.trip_id == trip_id)).first())
 
 
 def _gave_up() -> RuntimeError:
@@ -71,24 +79,22 @@ def _gave_up() -> RuntimeError:
     return RuntimeError("could not issue a view code")
 
 
-def ensure_view_code(db: Session, trip_id: int) -> ViewCodeRead:
-    """있으면 있는 코드, 없으면 새 코드. 둘이 동시에 불러도 하나만 남고 같은 것을 받는다."""
+def ensure_view_code(db: Session, trip_id: int, *, show_expenses: bool = True) -> ViewCodeRead:
+    """있으면 있는 코드, 없으면 새 코드(`show_expenses`는 이때만 쓴다). 둘이 동시에 불러도 하나만 남고 같은 것을 받는다."""
     for _ in range(_ATTEMPTS):
-        row = db.get(TripViewCode, trip_id)
-        if row is not None:
-            return _read(row.model_dump())
-        values = _new_values()
-        db.add(TripViewCode(trip_id=trip_id, **values))
+        if db.get(TripViewCode, trip_id) is not None:
+            return read_view_code(db, trip_id)
+        db.add(TripViewCode(trip_id=trip_id, show_expenses=show_expenses, **_new_values()))
         try:
             db.commit()
-            return _read(values)
+            return read_view_code(db, trip_id)
         except IntegrityError:  # 다른 요청이 먼저 만들었거나, 다른 여행의 코드와 겹쳤다.
             db.rollback()
     raise _gave_up()
 
 
 def rotate_view_code(db: Session, trip_id: int) -> ViewCodeRead:
-    """새 코드로 바꾼다. 없었으면 만든다."""
+    """새 코드로 바꾼다. 지출을 보일지는 그대로 둔다. 없었으면 만든다."""
     for _ in range(_ATTEMPTS):
         values = _new_values()
         try:
@@ -98,7 +104,7 @@ def rotate_view_code(db: Session, trip_id: int) -> ViewCodeRead:
             if not changed:
                 db.add(TripViewCode(trip_id=trip_id, **values))
             db.commit()
-            return _read(values)
+            return read_view_code(db, trip_id)
         except IntegrityError:
             db.rollback()
     raise _gave_up()

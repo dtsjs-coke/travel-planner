@@ -1,6 +1,8 @@
 # Travel Planner — Project Notes
 
 ## Status / Current Milestone
+**2026-12-26 — 저장 단추 방식과 보기 링크의 지출 숨기기 구현·시험 완료, 배포 전.** 글을 고치는 창은 저장 단추로만 저장하고 닫을 때 묻는다(`useEdits`, `backGuard`). 보기용 코드마다 지출을 보일지 고른다(`trip_view_code.show_expenses`, 마이그레이션 `c3a7e1f50d28`). 상세는 [`logs/2026-12-26.md`](../logs/2026-12-26.md).
+
 **2026-12-25 — v2 전면 개편 운영 배포 완료(`530365d`, `96bdc47`). 실제 휴대폰 확인만 남음.** 접속코드 입력은 유지하고, 두 사람이 아닌 여행자는 여행별 보기용 코드로 보기만 하며([ADR-0019](adr/0019-trip-view-code.md)), 화면·서버를 새로 만들었다. 여행 하나가 한 화면(일정·지도·준비·지출)이고, 주변 명소 찾기, 정보 모음, 여러 사람·통화의 지출과 정산, 되돌리기, 오프라인 읽기를 더했다. 정본: 요구사항 [`requirements-v2`](proposals/2026-12-24_requirements-v2.md), 화면 [`design-spec-v2`](proposals/2026-12-24_design-spec-v2.md), 서버 [`v2-backend-spec`](plans/2026-12-24_v2-backend-spec.md), ADR-0016~0018. 배포 순서와 되돌리는 법은 `logs/2026-12-24.md`의 "배포 때 지킬 것". 아래 기록에 나오는 옛 화면(`DayEditor*`, `TripGuidePage`, `ToolsPage`, `components/guide`, `components/tools`)과 dnd-kit은 지워졌다.
 
 **2026-10-21 — 여행 가이드 프론트 구현 완료(ui-dev), QA/브라우저 확인 대기.** `/trips/:tripId/guide`(routes/TripGuidePage.tsx + components/guide/* + lib/guideColors.ts·guideData.ts): Day 칩/필수 명소만/Day 메타 카드/장소 카드 사이드바 + Day색 마커·경로선·InfoWindow·fitBounds·전체 조망·일반/위성(hybrid)·범례 지도, 모바일 리스트/지도 탭(지도 탭 아니면 GuideMap 언마운트), 일정 요약표·팁·메모(보기+편집) 모달. Day 편집 화면에는 헤더 `🗺️ 가이드` 링크, 상세 모달 `★ 필수 방문` 체크박스, 카드 제목 앞 빨간 ★만 추가. `npm run build` 통과, `npm run lint` 신규 경고 0(기존 3건). 브라우저 실기 점검은 사용자 확인 필요(상세는 `logs/2026-10-21.md`).

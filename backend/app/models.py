@@ -1,6 +1,6 @@
 import datetime as dt
 
-from sqlalchemy import BigInteger, Column, ForeignKey, Index, Integer, UniqueConstraint
+from sqlalchemy import BigInteger, Column, ForeignKey, Index, Integer, UniqueConstraint, true
 from sqlmodel import Field, SQLModel
 
 
@@ -329,6 +329,7 @@ class TripViewCode(SQLModel, table=True):
     trip_id: int = Field(sa_column=_fk("trip.id", ondelete="CASCADE", primary_key=True))
     code: str = Field(repr=False)
     key: str = Field(repr=False)  # 코드를 바꿀 때마다 달라진다. 동행의 토큰에 넣어 확인한다.
+    show_expenses: bool = Field(default=True, sa_column_kwargs={"server_default": true()})  # 코드를 바꿔도 남는다
     created_at: dt.datetime = Field(default_factory=dt.datetime.utcnow)
 
 

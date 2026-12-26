@@ -1665,7 +1665,11 @@ class TripCopyRequest(BaseModel):
 # --- 보기용 접속코드 (ADR-0019) ---------------------------------------------------
 
 
-class ViewCodeRead(BaseModel):
+class ViewCodeOptions(BaseModel):
+    show_expenses: bool = True  # 동행에게 지출을 보일지
+
+
+class ViewCodeRead(ViewCodeOptions):
     code: str | None  # 만들지 않았으면 둘 다 null
     created_at: UtcDateTime | None
 
@@ -1690,6 +1694,7 @@ class TripBundle(BaseModel):
     currencies: list[CurrencyRead]
     expenses: list[ExpenseRead]
     expense_summary: dict[str, Any]
+    expenses_hidden: bool = False  # 동행에게 지출을 보이지 않기로 했다. 지출은 비어 있다.
     checklist: list[ChecklistItemRead]
     notes: list[TripNoteRead]
     saved_places: list[SavedPlaceRead]

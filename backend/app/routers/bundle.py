@@ -22,11 +22,13 @@ from app.schemas import (
     TripBundle,
     TripRead,
 )
-from app.services.currencies import normalize_code
+from app.services.currencies import default_decimals, normalize_code
+from app.services.expense_summary import build_summary
 from app.services.expenses import load_trip_expenses
 from app.services.notes import load_trip_notes
 from app.services.people import participant_ids
 from app.services.saved_places import build_saved_places, list_saved_places
+from app.services.view_codes import shows_expenses
 
 # 동행에게도 여는 라우터(ADR-0019). 편집자만 쓰는 API는 여기에 더하지 않는다.
 viewer_router = APIRouter(tags=["bundle"], dependencies=[Depends(get_access)])
@@ -91,6 +93,28 @@ def build_bundle(db: Session, trip: Trip) -> TripBundle:
     )
 
 
+def without_expenses(bundle: TripBundle) -> TripBundle:
+    """지출을 뺀 묶음. 장소에 남은 예전 금액(`cost_*`, `paid_by`)도 뺀다."""
+    base = bundle.expense_summary["base_currency"]
+    no_cost = {"cost_amount": None, "cost_currency": None, "paid_by": None}
+    return bundle.model_copy(
+        update={
+            "expenses": [],
+            "expenses_hidden": True,
+            "expense_summary": build_summary(
+                [],
+                base_currency=base,
+                participant_ids=bundle.participants,
+                decimals={base: default_decimals(base)} | {c.code: c.decimals for c in bundle.currencies},
+            ),
+            "days": [
+                day.model_copy(update={"items": [i.model_copy(update=no_cost) for i in day.items]})
+                for day in bundle.days
+            ],
+        }
+    )
+
+
 def only_this_trip(bundle: TripBundle) -> TripBundle:
     """동행에게 주는 묶음. 이 여행에 나오지 않는 사람, 종류, 통화를 명단에서 뺀다.
 
@@ -134,4 +158,7 @@ def get_trip_bundle(
 ):
     """여행 화면은 이것 하나로 그린다. 프론트는 이 응답을 기기에 저장해 오프라인에서 읽는다."""
     bundle = build_bundle(db, trip)
-    return bundle if access.can_edit else only_this_trip(bundle)
+    if access.can_edit:
+        return bundle
+    # 명단은 남은 것으로 고르므로 지출을 먼저 뺀다.
+    return only_this_trip(bundle if shows_expenses(db, trip.id) else without_expenses(bundle))

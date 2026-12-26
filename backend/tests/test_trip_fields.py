@@ -216,7 +216,7 @@ class BundleTest(support.ApiTestCase):
             sorted(body),
             sorted(
                 "version generated_at trip days participants people choices currencies expenses"
-                " expense_summary checklist notes saved_places".split()
+                " expense_summary expenses_hidden checklist notes saved_places".split()
             ),
         )
         self.assertEqual((body["version"], body["participants"]), (1, [1, 2]))
