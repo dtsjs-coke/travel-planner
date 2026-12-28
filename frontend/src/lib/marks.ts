@@ -24,7 +24,14 @@ export const ICONS = {
   beer:'<path d="M5 8h11v12H5zM16 11h2.500a1.500 1.500 0 0 1 1.500 1.500v3a1.500 1.500 0 0 1-1.500 1.500H16M9 12v4M12.500 12v4M5 8a3 3 0 0 1 3-4 3.500 3.500 0 0 1 6 .5A2.500 2.500 0 0 1 16 8"/>',
   bed:'<path d="M3 19V6M3 15h18v4M21 15v-2.500a3 3 0 0 0-3-3h-7V15M6.800 11.500h.01"/>', flag:'<path d="M6 21V4M6 4h12l-3 4 3 4H6"/>', bag:'<path d="M5 8h14l1 12H4zM8.500 10.500V7a3.500 3.500 0 0 1 7 0v3.500"/>',
   warn:'<path d="M12 4l9 16H3zM12 10v4.500M12 17.300h.01"/>', note:'<path d="M6 3h9l4 4v14H6zM14 3v5h5M9 13h7M9 17h5"/>', eye:'<path d="M2.500 12C5 7.500 8 5.500 12 5.500s7 2 9.500 6.500c-2.500 4.500-5.500 6.500-9.500 6.500S5 16.500 2.500 12z"/><circle cx="12" cy="12" r="3"/>',
-  reply:'<path d="M20 5H4v11h4v4l5-4h7z"/>', grip:'<path d="M5 9h14M5 15h14"/>', fit:'<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>', refresh:'<path d="M20 11a8 8 0 1 0-1.500 5.500M20 5v6h-6"/>', lock:'<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>', ai:'<path d="M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2z"/>'
+  reply:'<path d="M20 5H4v11h4v4l5-4h7z"/>', grip:'<path d="M5 9h14M5 15h14"/>', fit:'<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>', refresh:'<path d="M20 11a8 8 0 1 0-1.500 5.500M20 5v6h-6"/>', lock:'<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>', ai:'<path d="M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2z"/>',
+  // 이동수단
+  walk:'<circle cx="13" cy="4" r="2"/><path d="m6 12 3-3 3-1 3 4 4 1m-7-5-2 7 5 3 1 4m-6-7-2 4-4 2"/>',
+  bus:'<rect x="3" y="5" width="18" height="13" rx="2"/><path d="M3 12h18M8 5v7m8-7v7M6 18v2m12-2v2M6 15h1m10 0h1"/>',
+  taxi:'<path d="M9 7V4h6v3M5 12l2-5h10l2 5M3 17v-3a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v3H3zm2 0v3m14-3v3M6 15h1m10 0h1"/>',
+  car:'<path d="m5 11 2-5h10l2 5M3 17v-4a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v4H3zm2 0v3m14-3v3M6 14h1m10 0h1"/>',
+  flight:'<path d="M10 20v-4l-7-4V9l7 2V5a2 2 0 0 1 4 0v6l7-2v3l-7 4v4l2 1v1l-4-1-4 1v-1z"/>',
+  ferry:'<path d="M6 11V6h12v5M12 6V3m0 7 9 3-3 5H6l-3-5zm0 0v8M3 21c2 0 2-1 4-1s3 1 5 1 3-1 5-1 2 1 4 1"/>',
 } as const
 
 export type IconName = keyof typeof ICONS

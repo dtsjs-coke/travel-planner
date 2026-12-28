@@ -1,5 +1,5 @@
 import { APIProvider, Map, useMap } from '@vis.gl/react-google-maps'
-import { use, useEffect, useState, type ReactNode } from 'react'
+import { use, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '../../components/ui/Icon'
 import { cx } from '../../components/ui/cx'
 import { MapContext } from './mapContext'
@@ -26,8 +26,8 @@ function Notice({ children }: { children: ReactNode }) {
   )
 }
 
-function MapControls({ fit, satellite, className }: { fit: { run: () => void; label: string } | null; satellite: boolean; className: string }) {
-  const map = use(MapContext)?.map
+function MapControls({ fit, satellite, compact, className }: { fit: { run: () => void; label: string } | null; satellite: boolean; compact?: boolean; className: string }) {
+  const { map, link } = use(MapContext) ?? {}
   const [aerial, setAerial] = useState(false)
   useEffect(() => {
     map?.setMapTypeId(satellite && aerial ? 'hybrid' : 'roadmap')
@@ -36,14 +36,17 @@ function MapControls({ fit, satellite, className }: { fit: { run: () => void; la
   const button = 'grid size-11 place-items-center focus-visible:-outline-offset-4'
   return (
     <div className={cx('absolute right-2.5 z-2 grid divide-y divide-line overflow-hidden rounded-ctl border-[1.5px] border-ink bg-paper shadow-float', className)}>
-      <button type="button" aria-label="크게 보기" className={button} onClick={() => map.setZoom((map.getZoom() ?? 12) + 1)}>
+      <button type="button" aria-label="크게 보기" className={cx(button, compact && 'short:hidden')} onClick={() => map.setZoom((map.getZoom() ?? 12) + 1)}>
         <Icon name="plus" size={20} />
       </button>
-      <button type="button" aria-label="작게 보기" className={button} onClick={() => map.setZoom((map.getZoom() ?? 12) - 1)}>
+      <button type="button" aria-label="작게 보기" className={cx(button, compact && 'short:hidden')} onClick={() => map.setZoom((map.getZoom() ?? 12) - 1)}>
         <Icon name="minus" size={20} />
       </button>
       {fit && (
-        <button type="button" aria-label={fit.label} title={fit.label} className={cx(button, 'tiny:hidden')} onClick={fit.run}>
+        <button type="button" aria-label={fit.label} title={fit.label} className={cx(button, !compact && 'tiny:hidden')} onClick={() => {
+          fit.run()
+          link?.get()?.fitted()
+        }}>
           <Icon name="fit" size={20} />
         </button>
       )}
@@ -60,17 +63,25 @@ interface Props {
   onMap: (map: google.maps.Map | null) => void
   fit: { run: () => void; label: string } | null
   initialCenter: LatLng | null
-  /** 위성 사진 전환(내 일정에서만) */
+  /** 위성 사진 전환(일정에서만) */
   satellite: boolean
   controlsClass: string
+  /** 낮은 지도(휴대폰에서 목록과 반반): 작은 화면에서는 확대 단추를 뺀다(두 손가락으로 된다) */
+  compact?: boolean
+  /** 지도를 쓸 수 없다(키가 없거나 불러오지 못함) */
+  onFail?: () => void
   /** 지도 안에 그리는 층 */
   layer: ReactNode
   /** 지도 위에 얹는 HTML */
   overlay: ReactNode
 }
 
-export function TripMap({ onMap, fit, initialCenter, satellite, controlsClass, layer, overlay }: Props) {
-  const [failed, setFailed] = useState(false)
+export function TripMap({ onMap, fit, initialCenter, satellite, controlsClass, compact, onFail, layer, overlay }: Props) {
+  const [failed, setFailed] = useState(!API_KEY)
+  const tell = useRef(onFail)
+  useEffect(() => {
+    if (failed) tell.current?.()
+  }, [failed])
 
   return (
     <div className="relative h-full w-full overflow-hidden bg-[#eef1f0]">
@@ -98,7 +109,7 @@ export function TripMap({ onMap, fit, initialCenter, satellite, controlsClass, l
           </Map>
         </APIProvider>
       )}
-      <MapControls fit={fit} satellite={satellite} className={controlsClass} />
+      <MapControls fit={fit} satellite={satellite} compact={compact} className={controlsClass} />
       {overlay}
     </div>
   )

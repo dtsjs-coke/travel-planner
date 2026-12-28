@@ -4,17 +4,49 @@
 import { createContext, use, useEffect, useRef } from 'react'
 import type { LatLng } from './mapTypes'
 
+/** 휴대폰 일정의 목록이 지도와 시트에 내주는 손잡이. 목록이 화면에 없으면 `get()`이 null이다. */
+export interface PlanLink {
+  /** 이 장소를 고르고, 목록과 지도를 함께 옮긴다 */
+  pick: (itemId: number) => void
+  /** "일정이 다 보이게"를 눌렀다 */
+  fitted: () => void
+  /** "지금 장소로" */
+  recenter: () => void
+}
+
+export interface PlanLinkBox {
+  get: () => PlanLink | null
+  set: (link: PlanLink | null) => void
+}
+
+export function createPlanLink(): PlanLinkBox {
+  let now: PlanLink | null = null
+  return {
+    get: () => now,
+    set: (link) => {
+      now = link
+    },
+  }
+}
+
 export interface MapValue {
   /** 지도를 아직 안 만들었거나 키가 없으면 null */
   map: google.maps.Map | null
   /** "다 보이게" 단추가 할 일. null이면 단추가 없다 */
   setFit: (fit: { run: () => void; label: string } | null) => void
+  link: PlanLinkBox
 }
 
 export const MapContext = createContext<MapValue | null>(null)
 
 export function useTripMap(): google.maps.Map | null {
   return use(MapContext)?.map ?? null
+}
+
+export function usePlanLink(): PlanLinkBox {
+  const value = use(MapContext)
+  if (!value) throw new Error('usePlanLink must be inside TripPage')
+  return value.link
 }
 
 /** 오른쪽은 단추 묶음(54px)과 표식, 이름표만큼 넓게 비운다 */

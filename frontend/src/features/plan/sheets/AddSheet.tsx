@@ -16,6 +16,7 @@ import { messageForError } from '../../../lib/errorMessages'
 import { cut } from '../../../lib/korean'
 import type { ItineraryItem } from '../../../types/models'
 import type { SheetViewProps } from '../../shell/sheets'
+import { usePlanLink } from '../../shell/mapContext'
 import { useTrip, useTripSave } from '../../shell/tripContext'
 
 const norm = (text: string) => text.normalize('NFKC').replace(/\s/g, '').toLowerCase()
@@ -25,6 +26,7 @@ export function AddSheet({ value, close }: SheetViewProps) {
   const { save, blocked } = useTripSave()
   const { show, say } = useNotify()
   const swap = useSwapLayer()
+  const link = usePlanLink()
   const [query, setQuery] = useState('')
   const [found, setFound] = useState<{ query: string; places: PlaceSearchResult[] } | null>(null)
   const [busy, setBusy] = useState(false)
@@ -46,7 +48,11 @@ export function AddSheet({ value, close }: SheetViewProps) {
     close()
     setDayIndex(dayIndex)
     show({ text: `${cut(name)} 넣었어요`, undo: async () => (await save(() => deleteItem(id))).ok })
-    setTimeout(() => document.getElementById(`stop-${id}`)?.scrollIntoView({ block: 'center' }), 100)
+    setTimeout(() => {
+      const list = link.get()
+      if (list) list.pick(id)
+      else document.getElementById(`stop-${id}`)?.scrollIntoView({ block: 'center' })
+    }, 100)
   }
   const create = (input: ItemCreateInput) => void add(input.title, () => createItem(day.id, input))
 
@@ -81,6 +87,7 @@ export function AddSheet({ value, close }: SheetViewProps) {
         onChange={(e) => setQuery(e.target.value)}
       />
       <div className="-mx-5 mt-2">
+        {!typed && <Row icon="note" title="메모 넣기" sub="장소 사이에 짧은 글을 적어 둬요" onClick={() => swap('memo', `day:${day.id}`)} />}
         {!searched && saved.length > 0 && <p className="px-5 pt-2 text-14 font-bold text-ink-2">담아 둔 곳</p>}
         <Rows>
           {searched

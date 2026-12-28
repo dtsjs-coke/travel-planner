@@ -1,52 +1,35 @@
-/** 하루 일정(6.5): 지금 칸, 날짜 제목, 그날의 예약, 일정 줄. */
-import { Fragment, useEffect } from 'react'
+/** 하루 일정(6.5, PC): 지금 칸, 날짜 제목, 그날의 예약, 일정 줄. 휴대폰은 `PhonePlan`. */
 import { Button, LinkButton, TextButton } from '../../components/ui/Button'
 import { cx } from '../../components/ui/cx'
 import { Icon } from '../../components/ui/Icon'
-import { Empty, Row } from '../../components/ui/Row'
+import { Empty } from '../../components/ui/Row'
 import { StationSign } from '../../components/ui/StationSign'
-import { Leg, StopList, StopRow } from '../../components/ui/Stops'
 import { useViewer } from '../../context/AuthContext'
 import { useBackLayer } from '../../hooks/useBackLayer'
-import { useIsDesktop } from '../../hooks/useIsDesktop'
 import { longDate } from '../../lib/dates'
 import { dayColor } from '../../lib/dayColors'
-import { findNextPlace } from '../../lib/travelCalc'
-import { directionsUrl, legInfo } from '../../lib/travelText'
+import { directionsUrl } from '../../lib/travelText'
 import type { ItineraryItem, TripBundle } from '../../types/models'
 import { useTrip, useTripSave, useTripState } from '../shell/tripContext'
-import { focusBack } from './focusBack'
-import { byPosition, subText, timeText } from './stops'
+import { Bookings, DayRoute } from './DayRoute'
+import { useReorderFocus } from './focusBack'
+import { chosenTravel, routeLeg } from './route'
+import { byPosition, timeText } from './stops'
 import { useStopToggles } from './useVisit'
 
 type Day = TripBundle['days'][number]
 
 export function DayPlan({ day }: { day: Day }) {
-  const { bundle, days, dayIndex, todayIndex, setDayIndex, setTab } = useTrip()
+  const { dayIndex, todayIndex, setDayIndex } = useTrip()
   const { blocked, locked } = useTripSave()
-  const viewer = useViewer()
-  const desktop = useIsDesktop()
   const stop = useBackLayer('stop')
   const reorder = useBackLayer('reorder')
   const [, setSelected] = useTripState<number | null>('route.sel', null)
-  // 준비 탭의 정보 모음이 보이게 맞춘다(1-라가 쓰는 키).
-  const [, setPrepView] = useTripState<'info' | 'tasks'>('prep.view', 'info')
-  const [, setPrepKind] = useTripState<string>('prep.kind', 'all')
-  const [, setPrepFocus] = useTripState<number | null>('prep.focus', null)
   const items = byPosition(day.items)
-  useEffect(() => {
-    if (!focusBack.reorder) return
-    focusBack.reorder = false
-    // 다른 곳을 눌러서 나간 것이면 초점을 뺏지 않는다.
-    if (document.activeElement === document.body) document.querySelector<HTMLElement>('[data-reorder-open]')?.focus({ preventScroll: true })
-  }, [])
-  const next = findNextPlace(days)
-  const books = bundle.notes
-    .filter((n) => n.booking_date === day.date)
-    .sort((a, b) => (a.booking_time ?? '99').localeCompare(b.booking_time ?? '99'))
+  useReorderFocus()
 
   const openStop = (item: ItineraryItem) => {
-    if (desktop) setSelected(item.id)
+    setSelected(item.id)
     stop.open(String(item.id))
   }
 
@@ -67,70 +50,36 @@ export function DayPlan({ day }: { day: Day }) {
           )}
         </div>
       </div>
-      {books.map((note) => (
-        <Row
-          key={note.id}
-          icon="ticket"
-          title={
-            <span className="font-normal break-words">
-              {note.booking_time && <b>{note.booking_time.slice(0, 5)} </b>}
-              {note.title}
-            </span>
-          }
-          sub="예약 확인하기"
-          onClick={() => {
-            setPrepView('info')
-            setPrepKind('all')
-            setPrepFocus(note.id)
-            setTab('prep')
-          }}
-        />
-      ))}
-      {items.length ? (
-        <StopList color={dayColor(dayIndex)} className="pb-3">
-          {items.map((item, i) => {
-            const after = items[i + 1]
-            const leg = after ? legInfo(item, after) : null
-            return (
-              <Fragment key={item.id}>
-                <StopRow
-                  id={`stop-${item.id}`}
-                  no={i + 1}
-                  name={item.title}
-                  sub={subText(item)}
-                  time={timeText(item)}
-                  must={item.is_must_visit}
-                  visited={!!item.visited_at}
-                  next={next?.id === item.id}
-                  first={i === 0}
-                  last={!after}
-                  onClick={() => openStop(item)}
-                />
-                {after && <Leg walk={leg?.walk}>{leg && [leg.text, leg.distance].filter(Boolean).join(', ')}</Leg>}
-              </Fragment>
-            )
-          })}
-        </StopList>
-      ) : (
-        <Empty
-          title="아직 정한 곳이 없어요"
-          action={
-            !viewer && (
-              <Button onClick={() => setTab('find')}>
-                <Icon name="search" size={20} />
-                주변 명소 둘러보기
-              </Button>
-            )
-          }
-        >
-          {!viewer && '가고 싶은 곳을 하나만 넣어도 돼요.'}
-        </Empty>
-      )}
+      <Bookings day={day} />
+      <div className="pb-3">
+        {(items.length > 0 || !!day.memos?.length) && <DayRoute day={day} dayIndex={dayIndex} onStop={openStop} />}
+        {!items.length && <EmptyDay />}
+      </div>
     </>
   )
 }
 
-function NowBlock({ items }: { items: ItineraryItem[] }) {
+export function EmptyDay() {
+  const { setTab } = useTrip()
+  const viewer = useViewer()
+  return (
+    <Empty
+      title="아직 정한 곳이 없어요"
+      action={
+        !viewer && (
+          <Button onClick={() => setTab('find')}>
+            <Icon name="search" size={20} />
+            주변 명소 둘러보기
+          </Button>
+        )
+      }
+    >
+      {!viewer && '가고 싶은 곳을 하나만 넣어도 돼요.'}
+    </Empty>
+  )
+}
+
+export function NowBlock({ items }: { items: ItineraryItem[] }) {
   const { days, todayIndex } = useTrip()
   const { visit, locked } = useStopToggles()
   const viewer = useViewer()
@@ -150,7 +99,7 @@ function NowBlock({ items }: { items: ItineraryItem[] }) {
       </section>
     )
   }
-  const leg = index > 0 ? legInfo(items[index - 1], next) : null
+  const leg = index > 0 ? routeLeg(items[index - 1], next) : null
   const time = next.start_time?.slice(0, 5)
   return (
     <section className={box} aria-label="다음 갈 곳">
@@ -161,7 +110,7 @@ function NowBlock({ items }: { items: ItineraryItem[] }) {
       </p>
       <StationSign name={next.title} color={dayColor(todayIndex)} left={items[index - 1]?.title} right={items[index + 1]?.title} />
       <div className={cx('mt-3 grid gap-2', !viewer && 'grid-cols-2 narrow:grid-cols-1')}>
-        <LinkButton variant="primary" icon="nav" href={directionsUrl(next)}>길찾기</LinkButton>
+        <LinkButton variant="primary" icon="nav" href={directionsUrl(next, { travel: chosenTravel(items[index - 1], next) })}>길찾기</LinkButton>
         <Button icon="check" locked={locked} onClick={() => void visit(next, true)}>다녀왔어요</Button>
       </div>
     </section>

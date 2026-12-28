@@ -2,26 +2,28 @@
  * 새 여행 화면의 뼈대. 묶음을 한 번 부르고 머리, 띠, 본문, 탭, 지도, 시트를 놓는다.
  * 탭 내용은 `features/<묶음>`에 있다. 묶음 담당은 이 파일을 고치지 않는다.
  */
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import { Navigate, useLocation, useParams } from 'react-router-dom'
 import { cx } from '../components/ui/cx'
 import { FindLayer, FindOverlay, PickLayer, PickOverlay } from '../features/find/FindMap'
 import { FindPanel } from '../features/find/FindPanel'
+import { PhonePlan } from '../features/plan/PhonePlan'
 import { PlanPane } from '../features/plan/PlanPane'
 import { RouteCard, RouteLayer, RouteOverlay, RouteTop } from '../features/plan/RouteMap'
+import { usePhoneMap } from '../features/plan/usePhoneMap'
 import { PrepPane } from '../features/prep/PrepPane'
 import { useUnseenCount } from '../features/prep/unseen'
 import { CopyBanner, CopyGate } from '../features/shell/CopyGate'
-import { MapContext, type MapValue } from '../features/shell/mapContext'
+import { createPlanLink, MapContext, type MapValue } from '../features/shell/mapContext'
 import type { TripEntryState } from '../features/shell/openTrip'
 import { paths } from '../features/shell/paths'
 import { SheetHost } from '../features/shell/SheetHost'
 import { TripContext, TripStateContext, type TripTab, type TripValue } from '../features/shell/tripContext'
 import { TripMap } from '../features/shell/TripMap'
-import { MapModeSwitch, TripHeader, TripTabs } from '../features/shell/TripPageLayout'
+import { TripHeader, TripTabs } from '../features/shell/TripPageLayout'
 import { useAskWho } from '../features/shell/useAskWho'
 import { SpendPane } from '../features/spend/SpendPane'
-import { useViewer } from '../context/AuthContext'
+import { useAuth } from '../context/AuthContext'
 import { useLayers, useTripTabLayer } from '../hooks/useBackLayer'
 import { useIsDesktop } from '../hooks/useIsDesktop'
 import { useTripBundle, type CopyAwareResult } from '../hooks/useTripBundle'
@@ -48,11 +50,11 @@ function initialCenter(bundle: TripBundle) {
 
 function Screen({ bundle, result }: { bundle: TripBundle; result: CopyAwareResult<TripBundle> }) {
   const desktop = useIsDesktop()
-  const viewer = useViewer()
+  const { online } = useAuth()
   const layers = useLayers()
   const [rawTab, setTab] = useTripTabLayer<TripTab>('plan')
-  // 지출을 가린 동행은 지출 탭을 보다가도 일정으로 간다.
-  const tab: TripTab = (desktop && rawTab === 'map') || (bundle.expenses_hidden && rawTab === 'spend') ? 'plan' : rawTab
+  // 지출을 가린 동행은 지출 탭을 보다가도 일정으로 간다. 없어진 탭(옛 "지도")도 일정이다.
+  const tab: TripTab = rawTab === 'find' || rawTab === 'prep' || (rawTab === 'spend' && !bundle.expenses_hidden) ? rawTab : 'plan'
 
   const [values, setValues] = useState<Record<string, unknown>>({})
   const store = useMemo(() => ({ values, setValues }), [values])
@@ -69,25 +71,30 @@ function Screen({ bundle, result }: { bundle: TripBundle; result: CopyAwareResul
 
   const trip: TripValue = { tripId: bundle.trip.id, bundle, result, days, todayIndex, status, dayIndex, setDayIndex, tab, setTab, me }
 
-  // 휴대폰의 "지도"는 마지막에 쓴 쪽으로 간다. 일정이 비어 있으면 처음은 주변 찾기.
-  const [lastMap, setLastMap] = useState<'map' | 'find'>(() => (viewer || days.some((d) => d.items.length) ? 'map' : 'find'))
-  if ((rawTab === 'map' || rawTab === 'find') && rawTab !== lastMap) setLastMap(rawTab)
-
   const view = layers.some((l) => l.name === 'pick') ? 'pick' : tab
   const listOpen = view === 'find' && !desktop && layers.some((l) => l.name === 'find-list')
-  const mapShown = view === 'pick' || view === 'map' || (view === 'find' && !listOpen) || (view === 'plan' && desktop)
+  const [map, setMap] = useState<google.maps.Map | null>(null)
+  const [mapFailed, setMapFailed] = useState(false)
+  // 휴대폰의 일정은 목록 위에 지도를 둔다. 보여 줄 위치가 없거나 지도를 부를 수 없으면 목록만.
+  const phone = usePhoneMap()
+  const mapBox = useRef<HTMLDivElement>(null)
+  const phonePlan = view === 'plan' && !desktop
+  const mapReady =
+    !mapFailed && (online || !!map) && days.some((d) => d.items.some((i) => i.lat !== null)) && !layers.some((l) => l.name === 'reorder')
+  const phoneMap = phonePlan && mapReady && (phone.drag ?? phone.size) > 0
+  const mapShown = view === 'pick' || (view === 'find' && !listOpen) || (view === 'plan' && desktop) || phoneMap
   const split = desktop && (view === 'plan' || view === 'find')
   // 지도는 처음 보일 때 만들고, 그 뒤로는 지우지 않고 가린다(여는 횟수가 요금이다).
   const [mapSeen, setMapSeen] = useState(mapShown)
   if (mapShown && !mapSeen) setMapSeen(true)
 
-  const [map, setMap] = useState<google.maps.Map | null>(null)
   const [fit, setFit] = useState<{ run: () => void; label: string } | null>(null)
   const onMap = useCallback((m: google.maps.Map | null) => setMap(m), [])
-  const mapValue = useMemo<MapValue>(() => ({ map, setFit }), [map])
+  const [link] = useState(createPlanLink)
+  const mapValue = useMemo<MapValue>(() => ({ map, setFit, link }), [map, link])
   const [center] = useState(() => initialCenter(bundle))
 
-  const route = view === 'map' || (view === 'plan' && desktop)
+  const route = view === 'plan'
   const whole = 'md:col-span-2 md:col-start-1 md:row-start-1'
   const side = 'md:col-start-1 md:row-start-1 md:border-r md:border-line'
 
@@ -101,17 +108,12 @@ function Screen({ bundle, result }: { bundle: TripBundle; result: CopyAwareResul
               <CopyBanner result={result} />
             </div>
             <main className="relative flex min-h-0 flex-1 flex-col md:col-span-2 md:row-start-3 md:grid md:grid-cols-[440px_minmax(0,1fr)] md:grid-rows-[minmax(0,1fr)]">
-              {view === 'plan' && (
-                <div key="plan" className={cx('flex min-h-0 min-w-0 flex-1 flex-col', desktop && side)}>
+              {view === 'plan' && desktop && (
+                <div key="plan" className={cx('flex min-h-0 min-w-0 flex-1 flex-col', side)}>
                   <PlanPane />
                 </div>
               )}
-              {!desktop && (view === 'map' || view === 'find') && (
-                <div key="lead" className="shrink-0">
-                  <MapModeSwitch />
-                  {view === 'map' && <RouteTop />}
-                </div>
-              )}
+              {phonePlan && days.length > 0 && <RouteTop key="dates" />}
               {(view === 'prep' || view === 'spend') && (
                 <div key={view} className={cx('flex min-h-0 min-w-0 flex-1 flex-col', whole)}>
                   {view === 'prep' ? <PrepPane /> : <SpendPane />}
@@ -121,9 +123,11 @@ function Screen({ bundle, result }: { bundle: TripBundle; result: CopyAwareResul
               {mapSeen && (
                 <div
                   key="map"
+                  ref={mapBox}
                   inert={!mapShown}
+                  style={phoneMap && phone.drag !== null ? { height: phone.drag } : undefined}
                   className={cx(
-                    mapShown ? 'relative min-h-0 min-w-0 flex-1' : 'pointer-events-none invisible absolute inset-0 -z-10',
+                    mapShown ? cx('relative min-h-0 min-w-0', phoneMap && phone.drag !== null ? 'shrink-0' : 'flex-1') : 'pointer-events-none invisible absolute inset-0 -z-10',
                     mapShown && split && 'md:col-start-2 md:row-start-1',
                     mapShown && view === 'pick' && whole,
                   )}
@@ -133,6 +137,8 @@ function Screen({ bundle, result }: { bundle: TripBundle; result: CopyAwareResul
                     fit={fit}
                     initialCenter={center}
                     satellite={route}
+                    compact={phonePlan}
+                    onFail={() => setMapFailed(true)}
                     controlsClass={view === 'pick' ? 'top-17.5' : view === 'find' && !desktop ? 'top-16.5' : 'top-2.5'}
                     layer={view === 'pick' ? <PickLayer /> : view === 'find' ? <FindLayer /> : route ? <RouteLayer /> : null}
                     overlay={
@@ -146,7 +152,7 @@ function Screen({ bundle, result }: { bundle: TripBundle; result: CopyAwareResul
                           {/* PC의 장소 카드는 구글 로고를 가리지 않게 32px 띄운다. */}
                           {desktop && (
                             <div className="absolute bottom-8 left-3 z-2 w-[min(440px,calc(100%-24px))]">
-                              <RouteCard floating />
+                              <RouteCard />
                             </div>
                           )}
                         </>
@@ -156,7 +162,7 @@ function Screen({ bundle, result }: { bundle: TripBundle; result: CopyAwareResul
                 </div>
               )}
 
-              {view === 'map' && !desktop && <RouteCard key="card" />}
+              {phonePlan && <PhonePlan key="phone" phone={phone} mapOn={phoneMap} mapReady={mapReady} mapBox={mapBox} fit={fit} />}
               {view === 'find' && (
                 <div
                   key="find"
@@ -166,7 +172,7 @@ function Screen({ bundle, result }: { bundle: TripBundle; result: CopyAwareResul
                 </div>
               )}
             </main>
-            <TripTabs mapTab={lastMap} unseen={unseen} />
+            <TripTabs unseen={unseen} />
           </div>
           <SheetHost />
         </MapContext>

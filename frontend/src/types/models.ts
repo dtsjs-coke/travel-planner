@@ -87,6 +87,26 @@ export interface ItineraryItem {
   visited_at: string | null
   /** 관심 장소에서 넣었을 때. `saved_places`에 없는 id면 "연결 없음". */
   saved_place_id: number | null
+  /** 이 장소로 오는 길(ADR-0020). 바로 앞 장소가 `leg_from_id`일 때만 쓴다: `features/plan/route.ts`의 `legOf`. 옛 사본에는 없다. */
+  leg_from_id?: number | null
+  leg_mode?: LegMode | null
+  leg_memo?: string | null
+}
+
+export type LegMode = 'walk' | 'rail' | 'bus' | 'taxi' | 'car' | 'flight' | 'ferry'
+
+/** 장소 사이의 메모(ADR-0020). 자리는 `features/plan/route.ts`의 `memoSlots`가 정한다. */
+export interface RouteMemo {
+  id: number
+  day_id: number
+  /** 이 장소 바로 뒤. 그날에 없는 장소면 `position`번째 장소 뒤 */
+  after_item_id: number | null
+  position: number
+  text: string
+  /** "09:05:00" */
+  time: string | null
+  created_at: string
+  updated_at: string
 }
 
 /** 마스터 환경설정의 참가자 한 명. `key`는 저장/전송에, `name`은 표시에 쓴다. */
@@ -308,7 +328,8 @@ export interface TripBundle {
   version: 1
   generated_at: string
   trip: Trip
-  days: (Day & { items: ItineraryItem[] })[]
+  /** `memos`는 옛 사본에 없다 */
+  days: (Day & { items: ItineraryItem[]; memos?: RouteMemo[] })[]
   participants: number[]
   people: Person[]
   choices: Choice[]

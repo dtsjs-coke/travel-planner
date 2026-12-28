@@ -42,7 +42,7 @@ export function ChipRow({ scroll, label, children }: { scroll?: boolean; label?:
   )
 }
 
-/** 똑같이 나눈 전환 단추(내 일정 | 주변 찾기). */
+/** 똑같이 나눈 전환 단추(정보 모음 | 할 일). */
 export function Segmented<T extends string>({ options, value, onChange, label, className }: {
   options: readonly { value: T; label: ReactNode }[]
   value: T

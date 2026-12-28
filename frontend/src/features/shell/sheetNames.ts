@@ -19,6 +19,8 @@ export const SHEET_TITLES = {
   add: '장소 추가',
   sort: '가까운 순서로 놓기',
   putday: '며칠째에 갈까요?',
+  leg: '이동수단',
+  memo: '메모',
   // 7.3 주변 찾기와 종류 (1-다)
   reg: '직접 등록',
   cands: '어느 곳인가요?',

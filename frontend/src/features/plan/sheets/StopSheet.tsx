@@ -16,7 +16,7 @@ import { longDate } from '../../../lib/dates'
 import { dayColor } from '../../../lib/dayColors'
 import { cut, ro } from '../../../lib/korean'
 import { lockReason } from '../../../lib/lockReason'
-import { directionsUrl } from '../../../lib/travelText'
+import { directionsUrl, type Travel } from '../../../lib/travelText'
 import { useAuth, useViewer } from '../../../context/AuthContext'
 import type { ItineraryItem } from '../../../types/models'
 import { Clash } from '../../prep/Clash'
@@ -25,6 +25,7 @@ import type { SheetViewProps } from '../../shell/sheets'
 import { useTrip, useTripSave } from '../../shell/tripContext'
 import { baseMoney, curOf, money } from '../../spend/money'
 import { useRegDraft } from '../../find/regDraft'
+import { chosenTravel } from '../route'
 import { findItem, mapsViewUrl, timeText } from '../stops'
 import { useStopToggles } from '../useVisit'
 
@@ -40,15 +41,24 @@ export function StopSheet({ value, close }: SheetViewProps) {
       </Sheet>
     )
   }
-  if (viewer) return <StopView item={found.item} dayIndex={found.dayIndex} index={found.index} />
-  return <Stop key={found.item.id} item={found.item} dayIndex={found.dayIndex} index={found.index} close={close} />
+  const travel = chosenTravel(found.items[found.index - 1], found.item)
+  if (viewer) return <StopView item={found.item} dayIndex={found.dayIndex} index={found.index} travel={travel} />
+  return <Stop key={found.item.id} item={found.item} dayIndex={found.dayIndex} index={found.index} travel={travel} close={close} />
 }
 
 const formOf = (item: ItineraryItem) => ({ notes: item.notes ?? '', start_time: item.start_time?.slice(0, 5) ?? '' })
 type Fields = ReturnType<typeof formOf>
 const inputOf = ({ start_time, ...rest }: Partial<Fields>) => ({ ...rest, ...(start_time !== undefined && { start_time: start_time || null }) })
 
-function Stop({ item, dayIndex, index, close }: { item: ItineraryItem; dayIndex: number; index: number; close: () => void }) {
+interface StopProps {
+  item: ItineraryItem
+  dayIndex: number
+  index: number
+  /** 여기로 오는 길에 고른 이동수단 */
+  travel?: Travel
+}
+
+function Stop({ item, dayIndex, index, travel, close }: StopProps & { close: () => void }) {
   const { bundle, days, status, result } = useTrip()
   const { save, blocked, locked } = useTripSave()
   const { visit, must } = useStopToggles()
@@ -125,7 +135,7 @@ function Stop({ item, dayIndex, index, close }: { item: ItineraryItem; dayIndex:
       onSubmit={() => void saveAndClose()}
       footer={<Button type="submit" variant="primary" locked={locked} busy={busy}>{busy ? '저장하는 중' : '저장'}</Button>}
     >
-      <LinkButton data-autofocus variant="primary" wide icon="nav" href={directionsUrl(item)}>길찾기</LinkButton>
+      <LinkButton data-autofocus variant="primary" wide icon="nav" href={directionsUrl(item, { travel })}>길찾기</LinkButton>
       <div className={cx('mt-2 grid gap-2', canVisit && 'grid-cols-2 narrow:grid-cols-1')}>
         {canVisit && (
           <Chip kind="toggle" pressed={!!item.visited_at} aria-disabled={locked || undefined} onClick={() => void visit(item, !item.visited_at, false)}>
@@ -243,7 +253,7 @@ function Stop({ item, dayIndex, index, close }: { item: ItineraryItem; dayIndex:
 }
 
 /** 보기만 하는 사람의 장소 시트. 고치는 것은 없고 빈 값은 자리를 만들지 않는다. */
-function StopView({ item, dayIndex, index }: { item: ItineraryItem; dayIndex: number; index: number }) {
+function StopView({ item, dayIndex, index, travel }: StopProps) {
   const { bundle } = useTrip()
   const spent = bundle.expenses.filter((e) => e.itinerary_item_id === item.id)
   const time = timeText(item)
@@ -251,7 +261,7 @@ function StopView({ item, dayIndex, index }: { item: ItineraryItem; dayIndex: nu
   const row = 'flex min-h-14 items-center gap-3 border-t border-line'
   return (
     <Sheet title={item.title} sub={<span className="block break-words">{sub}</span>}>
-      <LinkButton data-autofocus variant="primary" wide icon="nav" href={directionsUrl(item)}>길찾기</LinkButton>
+      <LinkButton data-autofocus variant="primary" wide icon="nav" href={directionsUrl(item, { travel })}>길찾기</LinkButton>
       {(item.visited_at || item.is_must_visit) && (
         <p className="mt-3 flex flex-wrap gap-x-4 font-bold">
           {item.visited_at && (

@@ -10,6 +10,8 @@ interface Props {
   /** 고른 날(0부터). -1은 "전체", null은 고른 것 없음 */
   selected: number | null
   onSelect: (index: number) => void
+  /** "전체"에서 목록이 지금 보고 있는 날(0부터) */
+  viewing?: number
   /** 맨 앞의 "전체" 알약(하루짜리면 안 나온다) */
   showAll?: boolean
   className?: string
@@ -19,19 +21,19 @@ const BUTTON = 'group relative flex min-h-17 w-full flex-col items-center gap-[3
 const LABEL = 'text-ink-2 group-aria-pressed:font-bold group-aria-pressed:text-ink group-aria-pressed:underline group-aria-pressed:decoration-2 group-aria-pressed:underline-offset-4'
 
 /** 날짜를 역으로 이은 노선. 고르기와 오늘 표시를 겸한다. */
-export function RouteLine({ days, selected, onSelect, showAll, className }: Props) {
+export function RouteLine({ days, selected, viewing, onSelect, showAll, className }: Props) {
   const scroller = useRef<HTMLDivElement>(null)
   const today = localDate()
 
   // 고른 날이 화면 밖이면 가운데로 민다. 화면 전체는 움직이지 않는다.
   useEffect(() => {
     const box = scroller.current
-    const button = box?.querySelector<HTMLElement>('[aria-pressed="true"]')
+    const button = box?.querySelector<HTMLElement>('[aria-current]') ?? box?.querySelector<HTMLElement>('[aria-pressed="true"]')
     if (!box || !button) return
     const b = button.getBoundingClientRect()
     const o = box.getBoundingClientRect()
     if (b.left < o.left || b.right > o.right) box.scrollLeft += b.left - o.left - (o.width - b.width) / 2
-  }, [selected, days.length])
+  }, [selected, viewing, days.length])
 
   return (
     <div ref={scroller} role="group" aria-label="날짜 고르기" className={cx('shrink-0 overflow-x-auto px-3 [scrollbar-width:none] md:pt-2', className)}>
@@ -61,6 +63,7 @@ export function RouteLine({ days, selected, onSelect, showAll, className }: Prop
               <button
                 type="button"
                 aria-pressed={selected === i}
+                aria-current={viewing === i ? 'date' : undefined}
                 aria-label={`${i + 1}일차, ${longDate(day.date)}${isToday ? ', 오늘' : ''}${day.count === undefined ? '' : `, 장소 ${day.count}곳`}`}
                 onClick={() => onSelect(i)}
                 className={BUTTON}
@@ -68,7 +71,7 @@ export function RouteLine({ days, selected, onSelect, showAll, className }: Prop
                 <i className="grid size-8.5 place-items-center rounded-full border-4 border-(--c) bg-paper text-15 font-bold text-ink not-italic group-aria-pressed:bg-(--c) group-aria-pressed:text-white">
                   {i + 1}
                 </i>
-                <span className={cx(LABEL, isToday && 'font-bold text-ink')}>{label}</span>
+                <span className={cx(LABEL, (isToday || viewing === i) && 'font-bold text-ink', viewing === i && 'underline decoration-2 underline-offset-4')}>{label}</span>
               </button>
             </li>
           )

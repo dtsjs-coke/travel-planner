@@ -1,10 +1,12 @@
 /**
  * 일정 줄. 왼쪽 68px이 노선 자리다.
- * `<StopList color><StopRow first .../><Leg walk>걸어서 약 9분, 670m</Leg><StopRow last .../></StopList>`
+ * `<StopList color><StopRow first .../><Leg icon="walk" shape="walk" text="걸어서 약 9분, 670m" /><StopRow last .../></StopList>`
  */
 import type { CSSProperties, ReactNode } from 'react'
+import type { IconName } from '../../lib/marks'
+import type { LegShape } from '../../lib/travelText'
 import { cx } from './cx'
-import { Star } from './Icon'
+import { Icon, Star } from './Icon'
 
 export function StopList({ color, children, className }: { color: string; children: ReactNode; className?: string }) {
   return (
@@ -30,11 +32,17 @@ interface StopRowProps {
   first?: boolean
   last?: boolean
   onClick?: () => void
+  /** 지도와 함께 볼 때: 줄은 지도에서 보기, 오른쪽 화살표가 자세히 보기다 */
+  onDetail?: () => void
+  /** 지금 지도가 보고 있는 줄 */
+  current?: boolean
+  /** 목록과 지도를 맞출 때 찾는 번호 */
+  stopId?: number
   /** 순서 바꾸기의 화살표 단추들. 주면 줄은 눌리지 않는다 */
   moves?: ReactNode
 }
 
-export function StopRow({ id, no, name, sub, time, must, visited, next, first, last, onClick, moves }: StopRowProps) {
+export function StopRow({ id, no, name, sub, time, must, visited, next, first, last, onClick, onDetail, current, stopId, moves }: StopRowProps) {
   const inside = (
     <>
       <i
@@ -43,6 +51,7 @@ export function StopRow({ id, no, name, sub, time, must, visited, next, first, l
           'relative grid place-items-center justify-self-center rounded-full border-(--c) leading-none font-bold not-italic',
           next ? 'mt-[9px] size-10.5 border-[7px] text-[17px]' : 'mt-3.5 size-8 border-4 text-15',
           visited ? 'bg-(--c) text-white' : 'bg-paper',
+          current && 'outline-2 outline-offset-2 outline-ink',
         )}
       >
         {no}
@@ -60,8 +69,14 @@ export function StopRow({ id, no, name, sub, time, must, visited, next, first, l
       </span>
     </>
   )
+  const end = (
+    <>
+      {time && <span>{time}</span>}
+      {must && <Star />}
+    </>
+  )
   return (
-    <li id={id} className="relative">
+    <li id={id} data-stop={stopId} aria-current={current || undefined} className={cx('relative', current && 'bg-ground shadow-[inset_4px_0_var(--color-ink)]')}>
       {!(first && last) && (
         <i aria-hidden="true" className={cx('absolute left-[30px] w-2 bg-(--c)', first ? 'top-7.5' : 'top-0', last ? 'h-7.5' : 'bottom-0')} />
       )}
@@ -71,27 +86,95 @@ export function StopRow({ id, no, name, sub, time, must, visited, next, first, l
           <span className="flex gap-1.5 pt-2 pr-5">{moves}</span>
         </div>
       ) : (
-        <button type="button" onClick={onClick} className="relative grid min-h-15 w-full grid-cols-[68px_minmax(0,1fr)_auto] items-start text-left focus-visible:-outline-offset-3">
-          {inside}
-          <span className="flex items-center gap-1.5 pt-3 pr-5 font-bold whitespace-nowrap">
-            {time && <span>{time}</span>}
-            {must && <Star />}
-          </span>
-        </button>
+        <div className="relative flex">
+          <button type="button" onClick={onClick} className="grid min-h-15 min-w-0 flex-1 grid-cols-[68px_minmax(0,1fr)_auto] items-start text-left focus-visible:-outline-offset-3">
+            {inside}
+            <span className={cx('flex items-center gap-1.5 pt-3 font-bold whitespace-nowrap', onDetail ? 'pr-1' : 'pr-5')}>{end}</span>
+          </button>
+          {onDetail && (
+            <button type="button" aria-label={`${name} 자세히`} onClick={onDetail} className="grid w-11 shrink-0 place-items-center text-ink-2 focus-visible:-outline-offset-3">
+              <Icon name="right" size={20} />
+            </button>
+          )}
+        </div>
       )}
     </li>
   )
 }
 
-/** 장소 사이. 걸을 거리면 점선. */
-export function Leg({ walk, children }: { walk?: boolean; children?: ReactNode }) {
+const LINE: Record<LegShape, string> = {
+  walk: 'left-[31px] border-l-[6px] border-dotted border-(--c)',
+  dashed: 'left-[30px] w-2 bg-[repeating-linear-gradient(to_bottom,var(--c)_0_12px,transparent_12px_20px)]',
+  solid: 'left-[30px] w-2 bg-(--c)',
+}
+
+function Line({ shape = 'solid' }: { shape?: LegShape }) {
+  return <i aria-hidden="true" className={cx('absolute top-0 bottom-0', LINE[shape])} />
+}
+
+interface LegProps {
+  shape?: LegShape
+  icon?: IconName
+  /** "걸어서 약 9분, 670m". 없으면 선만 그린다 */
+  text?: string
+  memo?: string
+  /** 직접 고른 수단이면 진하게 */
+  chosen?: boolean
+  /** 주면 눌러서 고친다. `label`은 화면 낭독기가 읽는 이름 */
+  onClick?: () => void
+  label?: string
+}
+
+/** 장소 사이의 이동. 걸으면 점선, 비행기와 배는 긴 점선. */
+export function Leg({ shape, icon, text, memo, chosen, onClick, label }: LegProps) {
+  const row = cx('relative flex w-full items-center gap-2 pr-4 pl-17 text-left text-13', chosen ? 'text-ink' : 'text-ink-2')
+  const inside = text && (
+    <>
+      {icon && <Icon name={icon} size={20} className="shrink-0" />}
+      <span className="min-w-0 flex-1 py-1 leading-snug">
+        <span className={cx('block', chosen && 'font-bold')}>{text}</span>
+        {memo && <span className="line-clamp-2 break-words">{memo}</span>}
+      </span>
+    </>
+  )
   return (
-    <li className="relative min-h-6.5 py-[3px] pr-5 pl-17 text-13 text-ink-2">
-      <i
-        aria-hidden="true"
-        className={cx('absolute top-0 bottom-0', walk ? 'left-[31px] border-l-[6px] border-dotted border-(--c)' : 'left-[30px] w-2 bg-(--c)')}
-      />
-      {children}
+    <li className="relative">
+      <Line shape={shape} />
+      {onClick ? (
+        <button type="button" aria-label={label} onClick={onClick} className={cx(row, 'min-h-11 focus-visible:-outline-offset-3')}>
+          {inside}
+          <Icon name="down" size={16} className="shrink-0" />
+        </button>
+      ) : (
+        <div className={cx(row, inside ? 'min-h-9' : 'min-h-6.5')}>{inside}</div>
+      )}
+    </li>
+  )
+}
+
+/** 장소 사이에 적어 둔 메모. `line`이면 노선이 이어진다. `onClick`이 없으면(동행) 글을 다 보인다. */
+export function MemoRow({ id, text, time, line, onClick }: { id?: string; text: string; time?: string | null; line?: boolean; onClick?: () => void }) {
+  const box = 'flex w-full items-start gap-2 rounded-ctl bg-ground px-3 py-2.5 text-left text-14'
+  const inside = (
+    <>
+      <Icon name="note" size={20} className="shrink-0" />
+      <span className={cx('min-w-0 flex-1 break-words whitespace-pre-wrap', onClick && 'line-clamp-4')}>
+        <span className="sr-only">메모, </span>
+        {time && <b>{time} </b>}
+        {text}
+      </span>
+    </>
+  )
+  return (
+    <li id={id} className="relative py-1 pr-5 pl-17">
+      {line && <Line />}
+      {onClick ? (
+        <button type="button" onClick={onClick} className={cx(box, 'min-h-11')}>
+          {inside}
+        </button>
+      ) : (
+        <div className={box}>{inside}</div>
+      )}
     </li>
   )
 }

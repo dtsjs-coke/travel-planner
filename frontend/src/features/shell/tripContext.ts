@@ -10,7 +10,7 @@ import type { useWhoAmI } from '../../hooks/useWhoAmI'
 import type { TripStatus } from '../../lib/travelCalc'
 import type { TripBundle } from '../../types/models'
 
-export type TripTab = 'plan' | 'map' | 'find' | 'prep' | 'spend'
+export type TripTab = 'plan' | 'find' | 'prep' | 'spend'
 
 export interface TripValue {
   tripId: number
@@ -24,7 +24,7 @@ export interface TripValue {
   /** 고른 날(일정과 지도가 함께 쓴다). -1은 전체 */
   dayIndex: number
   setDayIndex: (index: number) => void
-  /** 보이는 탭. PC에서는 `map`이 `plan`이 된다 */
+  /** 보이는 탭 */
   tab: TripTab
   /** 탭 위에 쌓인 층과 시트를 걷고 바꾼다(`close()`를 먼저 부르지 말 것) */
   setTab: (tab: TripTab) => void

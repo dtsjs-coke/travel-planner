@@ -3,6 +3,7 @@
 export type TrashKind =
   | 'trip'
   | 'item'
+  | 'memo'
   | 'checklist'
   | 'expense'
   | 'note'

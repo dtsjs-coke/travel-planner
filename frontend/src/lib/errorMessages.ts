@@ -38,6 +38,7 @@ const EXACT_MESSAGES: Record<string, string> = {
   'Trip not found': '지워진 여행이에요. 목록에서 다시 골라 주세요.',
   'Day not found': '없어진 날짜예요. 새로고침한 뒤 다시 해 주세요.',
   'Item not found': '지워졌거나 옮긴 장소예요. 새로고침한 뒤 확인해 주세요.',
+  'Memo not found': '지워진 메모예요. 새로고침한 뒤 확인해 주세요.',
   'Checklist item not found': '지워진 할 일이에요. 새로고침한 뒤 확인해 주세요.',
 
   // --- 여행 기간 검증 (app/services/trip_days.py: validate_date_range) ---

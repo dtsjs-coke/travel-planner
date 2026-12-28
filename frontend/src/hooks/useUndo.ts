@@ -5,6 +5,7 @@ import { toApiError } from '../api/client'
 import { deleteExpense, restoreExpense } from '../api/expenses'
 import { deleteItem, restoreItem } from '../api/items'
 import { deleteNote, deleteReply, restoreNote, restoreReply } from '../api/notes'
+import { deleteMemo, restoreMemo } from '../api/route'
 import { deleteSavedPlace, restoreSavedPlace } from '../api/savedPlaces'
 import { deleteTrip, restoreTrip } from '../api/trips'
 import { messageForError } from '../lib/errorMessages'
@@ -13,6 +14,7 @@ import { undoKey, undoStore, type TrashKind, type UndoEntry } from '../lib/undoS
 const ACTIONS: Record<TrashKind, { remove: (id: number) => Promise<unknown>; restore: (id: number) => Promise<unknown> }> = {
   trip: { remove: deleteTrip, restore: restoreTrip },
   item: { remove: deleteItem, restore: restoreItem },
+  memo: { remove: deleteMemo, restore: restoreMemo },
   checklist: { remove: deleteChecklistItem, restore: restoreChecklistItem },
   expense: { remove: deleteExpense, restore: restoreExpense },
   note: { remove: deleteNote, restore: restoreNote },

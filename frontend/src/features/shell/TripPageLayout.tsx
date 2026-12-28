@@ -1,12 +1,10 @@
 import { useEffect, useRef } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { IconButton } from '../../components/ui/Button'
-import { Segmented } from '../../components/ui/Chip'
 import { cx } from '../../components/ui/cx'
 import { Icon } from '../../components/ui/Icon'
 import { useViewer } from '../../context/AuthContext'
 import { useBackLayer, useLayers } from '../../hooks/useBackLayer'
-import { useIsDesktop } from '../../hooks/useIsDesktop'
 import { rangeText } from '../../lib/dates'
 import type { IconName } from '../../lib/marks'
 import { paths } from './paths'
@@ -40,16 +38,13 @@ export function TripHeader() {
   )
 }
 
-/** 아래 탭(PC는 머리 오른쪽). 휴대폰의 "지도"는 `map`과 `find`에서 모두 켜진다. */
-export function TripTabs({ mapTab, unseen }: { mapTab: 'map' | 'find'; unseen: number }) {
+/** 아래 탭(PC는 머리 오른쪽) */
+export function TripTabs({ unseen }: { unseen: number }) {
   const { tab, setTab, bundle } = useTrip()
-  const desktop = useIsDesktop()
   const viewer = useViewer()
   const items: { value: TripTab; icon: IconName; label: string; on: boolean }[] = [
     { value: 'plan', icon: 'route', label: '일정', on: tab === 'plan' },
-    desktop
-      ? { value: 'find', icon: 'map', label: viewer ? '담은 곳' : '주변 찾기', on: tab === 'find' }
-      : { value: mapTab, icon: 'map', label: '지도', on: tab === 'map' || tab === 'find' },
+    { value: 'find', icon: 'map', label: viewer ? '담은 곳' : '주변 찾기', on: tab === 'find' },
     { value: 'prep', icon: 'prep', label: '준비', on: tab === 'prep' },
     ...(bundle.expenses_hidden ? [] : [{ value: 'spend' as const, icon: 'receipt' as const, label: '지출', on: tab === 'spend' }]),
   ]
@@ -79,19 +74,5 @@ export function TripTabs({ mapTab, unseen }: { mapTab: 'map' | 'find'; unseen: n
         </button>
       ))}
     </nav>
-  )
-}
-
-export function MapModeSwitch() {
-  const { tab, setTab } = useTrip()
-  const viewer = useViewer()
-  return (
-    <Segmented
-      label="지도에서 볼 것"
-      className="mx-5 mt-1 mb-2"
-      value={tab === 'find' ? 'find' : 'map'}
-      onChange={setTab}
-      options={[{ value: 'map', label: '내 일정' }, { value: 'find', label: viewer ? '담은 곳' : '주변 찾기' }]}
-    />
   )
 }

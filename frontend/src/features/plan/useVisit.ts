@@ -18,6 +18,7 @@ export function useStopToggles() {
     if (done.ok && on && withUndo) {
       show({ text: `${cut(item.title)}, 다녀왔어요`, undo: async () => (await save(() => updateItem(item.id, { is_visited: false }))).ok })
     }
+    return done.ok
   }
   const must = (item: ItineraryItem, on: boolean) =>
     optimistic(

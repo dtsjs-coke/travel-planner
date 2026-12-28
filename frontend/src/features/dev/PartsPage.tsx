@@ -104,9 +104,9 @@ export default function PartsPage() {
         <Part name="일정 줄" bleed>
           <StopList color={dayColor(1)}>
             <StopRow first no={1} name="오사카성" sub="유적지" visited />
-            <Leg walk>걸어서 약 9분, 670m</Leg>
+            <Leg icon="walk" shape="walk" text="걸어서 약 9분, 670m" />
             <StopRow no={2} name="구로몬 시장" sub="시장, 점심은 여기서" next must time="12:00" />
-            <Leg>대중교통 약 3.2km</Leg>
+            <Leg icon="train" text="지하철·기차 약 3.2km" chosen memo="난바역에서 갈아타기" onClick={() => {}} label="이동수단 바꾸기" />
             <StopRow last no={3} name="아주 긴 이름의 장소 이름이 두 줄까지 보이고 넘치면 말줄임이 되는지 확인하는 곳" sub="명소" />
           </StopList>
         </Part>
