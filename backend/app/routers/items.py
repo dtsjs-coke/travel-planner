@@ -5,7 +5,7 @@ from sqlmodel import Session, select
 
 from app.db import get_db
 from app.deps import get_trip_or_404, require_session
-from app.models import Day, ItineraryItem
+from app.models import Day, ItineraryItem, RouteMemo
 from app.schemas import (
     ItineraryItemCreate,
     ItineraryItemRead,
@@ -50,6 +50,11 @@ def _day_items(db: Session, day_id: int) -> list[ItineraryItem]:
             .order_by(ItineraryItem.position, ItineraryItem.id)
         ).all()
     )
+
+
+def _memos_after(db: Session, item_id: int) -> list[RouteMemo]:
+    """이 장소를 따라다니는 경로 메모(지운 것까지)."""
+    return list(db.exec(select(RouteMemo).where(RouteMemo.after_item_id == item_id)).all())
 
 
 def _check_day_trip(db: Session, day_id: int) -> None:
@@ -121,6 +126,10 @@ def delete_item(item_id: int, db: Session = Depends(get_db)):
     # `position`은 남겨 둔다 — 복원할 때 원래 자리를 찾는 값이다.
     item.deleted_at = dt.datetime.utcnow()
     db.add(item)
+    # 뒤에 붙은 메모는 남는다. 장소가 있던 자리를 적어 둔다(장소를 되돌리면 다시 그 뒤로 간다).
+    for memo in _memos_after(db, item.id):
+        memo.position = item.position
+        db.add(memo)
     for index, remaining_item in enumerate(_day_items(db, item.day_id)):
         remaining_item.position = index
         db.add(remaining_item)
@@ -194,6 +203,9 @@ def move_item(item_id: int, body: MoveItemRequest, db: Session = Depends(get_db)
         .order_by(ItineraryItem.position)
     ).all()
     target_position = _next_position(db, target_day.id)
+    for memo in _memos_after(db, item.id):
+        memo.day_id = target_day.id
+        db.add(memo)
 
     item.day_id = target_day.id
     item.position = target_position

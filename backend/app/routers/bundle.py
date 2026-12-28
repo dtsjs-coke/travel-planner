@@ -11,7 +11,16 @@ from sqlmodel import Session, select
 from app.auth import Access, get_access
 from app.db import get_db
 from app.deps import get_viewable_trip
-from app.models import ChecklistItem, Choice, Currency, Day, ItineraryItem, Person, Trip
+from app.models import (
+    ChecklistItem,
+    Choice,
+    Currency,
+    Day,
+    ItineraryItem,
+    Person,
+    RouteMemo,
+    Trip,
+)
 from app.routers.choices import choice_read
 from app.routers.currencies import currency_read
 from app.routers.people import person_read
@@ -19,6 +28,7 @@ from app.schemas import (
     ChecklistItemRead,
     DayWithItemsRead,
     ItineraryItemRead,
+    RouteMemoRead,
     TripBundle,
     TripRead,
 )
@@ -45,6 +55,14 @@ def build_bundle(db: Session, trip: Trip) -> TripBundle:
     items_by_day: dict[int, list[ItineraryItem]] = {day.id: [] for day in days}
     for item in items:
         items_by_day[item.day_id].append(item)
+    memos_by_day: dict[int, list[RouteMemo]] = {day.id: [] for day in days}
+    for memo in db.exec(
+        select(RouteMemo)
+        .join(Day, Day.id == RouteMemo.day_id)
+        .where(Day.trip_id == trip.id, RouteMemo.deleted_at.is_(None))
+        .order_by(RouteMemo.id)
+    ).all():
+        memos_by_day[memo.day_id].append(memo)
 
     members = participant_ids(db, trip.id)
     # 보관된 것까지 모두 준다 — 과거 지출의 이름을 보이려면 필요하다.
@@ -78,6 +96,7 @@ def build_bundle(db: Session, trip: Trip) -> TripBundle:
             DayWithItemsRead(
                 **day.model_dump(),
                 items=[ItineraryItemRead.model_validate(i) for i in items_by_day[day.id]],
+                memos=[RouteMemoRead.model_validate(m) for m in memos_by_day[day.id]],
             )
             for day in days
         ],

@@ -485,6 +485,74 @@ class ItineraryItemRead(ORMModel):
     is_must_visit: bool
     visited_at: UtcDateTime | None
     saved_place_id: int | None
+    # 이 장소로 오는 길(ADR-0020). `leg_from_id`가 바로 앞 장소와 다르면 쓰지 않는 값이다.
+    leg_from_id: int | None
+    leg_mode: str | None
+    leg_memo: str | None
+
+
+# --- 경로: 이동수단과 메모 (ADR-0020) ------------------------------------------------
+LegMode = Literal["walk", "rail", "bus", "taxi", "car", "flight", "ferry"]
+MAX_LEG_MEMO_LENGTH = 200
+MAX_ROUTE_MEMO_LENGTH = 500
+
+
+class LegInput(BaseModel):
+    """보내지 않은 칸은 적혀 있던 것을 그대로 둔다."""
+
+    from_item_id: int
+    to_item_id: int
+    mode: LegMode | None = None  # None = 앱이 거리로 정한다
+    memo: str | None = None
+
+    @field_validator("memo")
+    @classmethod
+    def _validate_memo(cls, value: str | None) -> str | None:
+        return _normalize_optional_text(value, field_label="memo", max_length=MAX_LEG_MEMO_LENGTH)
+
+
+class LegsUpdate(BaseModel):
+    legs: list[LegInput] = Field(min_length=1, max_length=200)
+
+
+class RouteMemoCreate(BaseModel):
+    text: str
+    time: dt.time | None = None
+    after_item_id: int | None = None  # 이 장소 바로 뒤. None = 하루의 맨 앞
+
+    @field_validator("text")
+    @classmethod
+    def _validate_text(cls, value: str) -> str:
+        return _normalize_route_memo(value)
+
+
+class RouteMemoUpdate(BaseModel):
+    text: str | None = None
+    time: dt.time | None = None
+    after_item_id: int | None = None
+
+    @field_validator("text")
+    @classmethod
+    def _validate_text(cls, value: str | None) -> str:
+        return _normalize_route_memo(value)
+
+
+def _normalize_route_memo(value: str | None) -> str:
+    text = _normalize_optional_text(value, field_label="text", max_length=MAX_ROUTE_MEMO_LENGTH)
+    if text is None:
+        raise ValueError("text must not be empty")
+    return text
+
+
+class RouteMemoRead(ORMModel):
+    id: int
+    day_id: int
+    after_item_id: int | None
+    position: int
+    text: str
+    time: dt.time | None
+    created_at: UtcDateTime
+    updated_at: UtcDateTime
 
 
 class ReorderItemsRequest(BaseModel):
@@ -1681,6 +1749,7 @@ BUNDLE_VERSION = 1  # 모양이 달라질 때 올린다. 프론트는 모르는 
 
 class DayWithItemsRead(DayRead):
     items: list[ItineraryItemRead] = []
+    memos: list[RouteMemoRead] = []  # 넣은 순서. 자리는 화면이 정한다(ADR-0020)
 
 
 class TripBundle(BaseModel):

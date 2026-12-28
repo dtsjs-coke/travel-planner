@@ -1,7 +1,9 @@
 # Travel Planner — Project Notes
 
 ## Status / Current Milestone
-**2026-12-26 — 저장 단추 방식과 보기 링크의 지출 숨기기 구현·시험 완료, 배포 전.** 글을 고치는 창은 저장 단추로만 저장하고 닫을 때 묻는다(`useEdits`, `backGuard`). 보기용 코드마다 지출을 보일지 고른다(`trip_view_code.show_expenses`, 마이그레이션 `c3a7e1f50d28`). 상세는 [`logs/2026-12-26.md`](../logs/2026-12-26.md).
+**2026-12-28 — 휴대폰 일정 탭의 목록+지도, 이동수단, 경로 메모를 실제 앱에 구현하고 이 PC에서 시험 완료. 커밋과 배포는 사용자 승인 대기.** 결정은 [ADR-0020](adr/0020-route-legs-and-memos.md), 마이그레이션 `f5b9d2a86c31`(칸 3개, 표 1개 추가). 서버를 먼저 올린다. 상세는 [`logs/2026-12-28.md`](../logs/2026-12-28.md).
+
+**2026-12-26 — 저장 단추 방식과 보기 링크의 지출 숨기기 운영 배포 완료(`ada3de3`, `5bd2efb`). 실제 휴대폰 확인만 남음.** 글을 고치는 창은 저장 단추로만 저장하고 닫을 때 묻는다(`useEdits`, `backGuard`). 보기용 코드마다 지출을 보일지 고른다(`trip_view_code.show_expenses`, 마이그레이션 `c3a7e1f50d28`). 상세는 [`logs/2026-12-26.md`](../logs/2026-12-26.md).
 
 **2026-12-25 — v2 전면 개편 운영 배포 완료(`530365d`, `96bdc47`). 실제 휴대폰 확인만 남음.** 접속코드 입력은 유지하고, 두 사람이 아닌 여행자는 여행별 보기용 코드로 보기만 하며([ADR-0019](adr/0019-trip-view-code.md)), 화면·서버를 새로 만들었다. 여행 하나가 한 화면(일정·지도·준비·지출)이고, 주변 명소 찾기, 정보 모음, 여러 사람·통화의 지출과 정산, 되돌리기, 오프라인 읽기를 더했다. 정본: 요구사항 [`requirements-v2`](proposals/2026-12-24_requirements-v2.md), 화면 [`design-spec-v2`](proposals/2026-12-24_design-spec-v2.md), 서버 [`v2-backend-spec`](plans/2026-12-24_v2-backend-spec.md), ADR-0016~0018. 배포 순서와 되돌리는 법은 `logs/2026-12-24.md`의 "배포 때 지킬 것". 아래 기록에 나오는 옛 화면(`DayEditor*`, `TripGuidePage`, `ToolsPage`, `components/guide`, `components/tools`)과 dnd-kit은 지워졌다.
 

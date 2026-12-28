@@ -97,7 +97,7 @@ class MigrationTest(unittest.TestCase):
         self.upgrade("e9a3c5d7b042")
         dump = "SELECT name, sql FROM sqlite_master WHERE name NOT LIKE '%trip_view_code%' ORDER BY name"
         schema, trips = self.sql(dump), self.sql("SELECT * FROM trip")
-        self.upgrade()
+        self.upgrade("c3a7e1f50d28")
         self.assertEqual((self.sql(dump), self.sql("SELECT * FROM trip")), (schema, trips))
         self.assertEqual(self.sql("SELECT COUNT(*) FROM trip_view_code"), [(0,)])
 
@@ -109,6 +109,24 @@ class MigrationTest(unittest.TestCase):
         self.upgrade()
         self.sql(insert, (2, "bbbb3333"))  # 옛 서버가 새 스키마에 적을 때
         self.assertEqual(self.sql("SELECT trip_id, show_expenses FROM trip_view_code ORDER BY 1"), [(1, 1), (2, 1)])
+
+    def test_route_columns_do_not_disturb_the_old_server(self):
+        self.seed()
+        self.upgrade("c3a7e1f50d28")
+        columns = [name for _, name, *_ in self.sql("PRAGMA table_info(itinerary_item)")]
+        select = f"SELECT {', '.join(columns)} FROM itinerary_item ORDER BY id"
+        before = self.sql(select)
+        self.upgrade()
+        self.assertEqual(self.sql(select), before)
+        # 옛 서버는 새 칸을 모르는 채로 적는다.
+        self.sql(
+            "INSERT INTO itinerary_item (id, day_id, position, title, source, is_must_visit, created_at, updated_at)"
+            " VALUES (99,1,99,'new','manual',0,'2026-01-01','2026-01-01')"
+        )
+        self.assertEqual(
+            self.sql("SELECT DISTINCT leg_from_id, leg_mode, leg_memo FROM itinerary_item"), [(None, None, None)]
+        )
+        self.assertEqual(self.sql("SELECT COUNT(*) FROM route_memo"), [(0,)])
 
     def test_without_settings_row(self):
         self.seed()

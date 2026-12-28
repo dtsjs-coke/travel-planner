@@ -8,6 +8,7 @@ from app.models import (
     ChecklistItem,
     Expense,
     ItineraryItem,
+    RouteMemo,
     SavedPlace,
     Trip,
     TripNote,
@@ -17,7 +18,16 @@ from app.models import (
 RETENTION_DAYS = 30
 
 # 참조하는 쪽부터 지운다. 여행을 지우면 나머지는 DB의 CASCADE가 처리한다.
-_MODELS = (TripNoteReply, TripNote, Expense, SavedPlace, ChecklistItem, ItineraryItem, Trip)
+_MODELS = (
+    TripNoteReply,
+    TripNote,
+    Expense,
+    SavedPlace,
+    ChecklistItem,
+    RouteMemo,
+    ItineraryItem,
+    Trip,
+)
 
 
 def purge_expired(db: Session) -> None:

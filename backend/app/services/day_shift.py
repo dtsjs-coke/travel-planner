@@ -10,12 +10,12 @@ import datetime as dt
 from fastapi import HTTPException
 from sqlmodel import Session, select
 
-from app.models import Day, ItineraryItem, Trip
+from app.models import Day, ItineraryItem, RouteMemo, Trip
 from app.services.trip_days import MAX_TRIP_TOTAL_DAYS
 
 
 def _append_items(db: Session, source: Day, target: Day) -> None:
-    """`source`의 일정을 지운 것까지 모두 `target` 맨 뒤로 원래 순서대로 옮긴다."""
+    """`source`의 일정과 경로 메모를 지운 것까지 모두 `target` 맨 뒤로 원래 순서대로 옮긴다."""
     base = len(
         db.exec(
             select(ItineraryItem.id).where(
@@ -38,6 +38,10 @@ def _append_items(db: Session, source: Day, target: Day) -> None:
             item.position = base + item.position
         item.updated_at = dt.datetime.utcnow()
         db.add(item)
+    for memo in db.exec(select(RouteMemo).where(RouteMemo.day_id == source.id)).all():
+        memo.day_id = target.id
+        memo.position += base
+        db.add(memo)
 
 
 def shift_days_keep_order(

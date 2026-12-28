@@ -169,6 +169,11 @@ class ItineraryItem(SQLModel, table=True):
             nullable=True,
         ),
     )
+    # 이 장소로 오는 길(ADR-0020). `leg_from_id`가 그날 바로 앞 장소와 같을 때만 쓴다. 순서가 바뀌면
+    # 저절로 쓰이지 않고 되돌리면 다시 쓰인다. 그래서 FK를 걸지 않고, 남은 값도 지우지 않는다.
+    leg_from_id: int | None = None
+    leg_mode: str | None = None  # LegMode. NULL = 앱이 거리로 정한다
+    leg_memo: str | None = None
     created_at: dt.datetime = Field(default_factory=dt.datetime.utcnow)
     updated_at: dt.datetime = Field(default_factory=dt.datetime.utcnow)
 
@@ -280,6 +285,28 @@ class SavedPlace(SQLModel, table=True):
     url: str | None = None
     memo: str | None = None
     added_by_id: int | None = Field(default=None, foreign_key="person.id")
+    created_at: dt.datetime = Field(default_factory=dt.datetime.utcnow)
+    updated_at: dt.datetime = Field(default_factory=dt.datetime.utcnow)
+    deleted_at: dt.datetime | None = None
+
+
+class RouteMemo(SQLModel, table=True):
+    """일정의 장소 사이에 끼워 넣는 메모(ADR-0020). 앞 장소를 따라다닌다.
+
+    그날에 `after_item_id`의 장소가 없으면(지웠거나 맨 앞에 넣음) `position`번째 장소 뒤에 둔다.
+    """
+
+    __tablename__ = "route_memo"
+    __table_args__ = (Index("ix_route_memo_day_id", "day_id"),)
+
+    id: int | None = Field(default=None, primary_key=True)
+    day_id: int = Field(sa_column=_fk("day.id", ondelete="CASCADE", nullable=False))
+    after_item_id: int | None = Field(
+        default=None, sa_column=_fk("itinerary_item.id", ondelete="SET NULL", nullable=True)
+    )
+    position: int = 0  # 0 = 하루의 맨 앞
+    text: str
+    time: dt.time | None = None
     created_at: dt.datetime = Field(default_factory=dt.datetime.utcnow)
     updated_at: dt.datetime = Field(default_factory=dt.datetime.utcnow)
     deleted_at: dt.datetime | None = None

@@ -29,6 +29,7 @@ from app.routers.items import router as items_router
 from app.routers.notes import router as notes_router
 from app.routers.people import router as people_router
 from app.routers.places import router as places_router
+from app.routers.route import router as route_router
 from app.routers.saved_places import router as saved_places_router
 from app.routers.settlement import router as settlement_router
 from app.routers.trips import router as trips_router
@@ -62,6 +63,7 @@ app.include_router(trips_viewer_router)
 app.include_router(trips_router)
 app.include_router(days_router)
 app.include_router(items_router)
+app.include_router(route_router)
 app.include_router(itinerary_sort_router)
 app.include_router(checklist_router)
 app.include_router(settlement_router)

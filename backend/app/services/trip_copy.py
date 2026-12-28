@@ -9,6 +9,7 @@ from app.models import (
     ChecklistItem,
     Day,
     ItineraryItem,
+    RouteMemo,
     SavedPlace,
     Trip,
     TripNote,
@@ -122,7 +123,7 @@ def copy_trip(
 
 
 def _copy_items(db: Session, source: Trip, new_days: list[Day], place_ids: dict[int, int]) -> None:
-    """원래 기간 안의 날짜만, 시작일에서 며칠째인지에 맞춰 옮긴다."""
+    """원래 기간 안의 날짜만, 시작일에서 며칠째인지에 맞춰 옮긴다. 이동수단과 경로 메모도 함께."""
     by_offset = {(day.date - new_days[0].date).days: day for day in new_days}
     old_days = db.exec(select(Day).where(Day.trip_id == source.id)).all()
     target: dict[int, Day] = {}
@@ -139,15 +140,37 @@ def _copy_items(db: Session, source: Trip, new_days: list[Day], place_ids: dict[
         .where(ItineraryItem.day_id.in_(list(target)), ItineraryItem.deleted_at.is_(None))
         .order_by(ItineraryItem.day_id, ItineraryItem.position, ItineraryItem.id)
     ).all()
+    copies: dict[int, ItineraryItem] = {}
     for item in items:
         day_id = target[item.day_id].id
         positions[day_id] = positions.get(day_id, -1) + 1
+        copies[item.id] = _copy(
+            item,
+            _ITEM_SKIP,
+            day_id=day_id,
+            position=positions[day_id],
+            saved_place_id=place_ids.get(item.saved_place_id),
+        )
+    db.add_all(copies.values())
+    db.flush()  # 새 번호가 있어야 앞 장소를 이어 줄 수 있다.
+    for new in copies.values():
+        before = copies.get(new.leg_from_id)
+        new.leg_from_id = before.id if before else None
+        if before is None:
+            new.leg_mode = new.leg_memo = None
+
+    memos = db.exec(
+        select(RouteMemo)
+        .where(RouteMemo.day_id.in_(list(target)), RouteMemo.deleted_at.is_(None))
+        .order_by(RouteMemo.id)
+    ).all()
+    for memo in memos:
+        after = copies.get(memo.after_item_id)
         db.add(
             _copy(
-                item,
-                _ITEM_SKIP,
-                day_id=day_id,
-                position=positions[day_id],
-                saved_place_id=place_ids.get(item.saved_place_id),
+                memo,
+                {"id", "created_at", "updated_at"},
+                day_id=target[memo.day_id].id,
+                after_item_id=after.id if after else None,
             )
         )
