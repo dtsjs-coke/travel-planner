@@ -87,7 +87,7 @@ export function AddSheet({ value, close }: SheetViewProps) {
         onChange={(e) => setQuery(e.target.value)}
       />
       <div className="-mx-5 mt-2">
-        {!typed && <Row icon="note" title="메모 넣기" sub="장소 사이에 짧은 글을 적어 둬요" onClick={() => swap('memo', `day:${day.id}`)} />}
+        {!typed && <Row icon="note" title="메모 넣기" sub="장소 사이에 짧은 글을 적어 둬요" onClick={() => swap('memoedit', `day:${day.id}`)} />}
         {!searched && saved.length > 0 && <p className="px-5 pt-2 text-14 font-bold text-ink-2">담아 둔 곳</p>}
         <Rows>
           {searched

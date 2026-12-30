@@ -7,8 +7,8 @@ import { SHEETS } from './sheets'
 
 const isSheet = (name: string): name is SheetName => Object.hasOwn(SHEET_TITLES, name)
 
-/** 동행에게 열리는 시트. 새 시트는 여기 넣지 않으면 보기용에서 열리지 않는다(`stop`, `settings`, `menu`는 안에서 고치는 것을 뺀다). */
-const VIEW_SHEETS: ReadonlySet<SheetName> = new Set(['settings', 'menu', 'stop', 'tools', 'fx', 'unit', 'talk', 'sos', 'weather'])
+/** 동행은 일정의 상세 보기만 연다. 편집·추가용 시트는 방문 기록에 남아 있어도 열지 않는다. */
+const VIEW_SHEETS: ReadonlySet<SheetName> = new Set(['settings', 'menu', 'stop', 'memo', 'leg', 'tools', 'fx', 'unit', 'talk', 'sos', 'weather'])
 
 function Entry({ name, value }: { name: SheetName; value?: string }) {
   const { close } = useBackLayer(name)

@@ -3,6 +3,7 @@
  * `<StopList color><StopRow first .../><Leg icon="walk" shape="walk" text="걸어서 약 9분, 670m" /><StopRow last .../></StopList>`
  */
 import type { CSSProperties, ReactNode } from 'react'
+import { cut } from '../../lib/korean'
 import type { IconName } from '../../lib/marks'
 import type { LegShape } from '../../lib/travelText'
 import { cx } from './cx'
@@ -120,7 +121,7 @@ interface LegProps {
   memo?: string
   /** 직접 고른 수단이면 진하게 */
   chosen?: boolean
-  /** 주면 눌러서 고친다. `label`은 화면 낭독기가 읽는 이름 */
+  /** 주면 눌러서 자세히 본다. `label`은 화면 낭독기가 읽는 이름 */
   onClick?: () => void
   label?: string
 }
@@ -143,7 +144,7 @@ export function Leg({ shape, icon, text, memo, chosen, onClick, label }: LegProp
       {onClick ? (
         <button type="button" aria-label={label} onClick={onClick} className={cx(row, 'min-h-11 focus-visible:-outline-offset-3')}>
           {inside}
-          <Icon name="down" size={16} className="shrink-0" />
+          <Icon name="right" size={16} className="shrink-0" />
         </button>
       ) : (
         <div className={cx(row, inside ? 'min-h-9' : 'min-h-6.5')}>{inside}</div>
@@ -152,29 +153,25 @@ export function Leg({ shape, icon, text, memo, chosen, onClick, label }: LegProp
   )
 }
 
-/** 장소 사이에 적어 둔 메모. `line`이면 노선이 이어진다. `onClick`이 없으면(동행) 글을 다 보인다. */
-export function MemoRow({ id, text, time, line, onClick }: { id?: string; text: string; time?: string | null; line?: boolean; onClick?: () => void }) {
-  const box = 'flex w-full items-start gap-2 rounded-ctl bg-ground px-3 py-2.5 text-left text-14'
-  const inside = (
-    <>
-      <Icon name="note" size={20} className="shrink-0" />
-      <span className={cx('min-w-0 flex-1 break-words whitespace-pre-wrap', onClick && 'line-clamp-4')}>
-        <span className="sr-only">메모, </span>
-        {time && <b>{time} </b>}
-        {text}
-      </span>
-    </>
-  )
+/** 긴 글은 두 줄로 줄이고, 줄을 누르면 원문을 연다. */
+export function MemoRow({ id, text, time, line, onClick }: { id?: string; text: string; time?: string | null; line?: boolean; onClick: () => void }) {
   return (
     <li id={id} className="relative py-1 pr-5 pl-17">
       {line && <Line />}
-      {onClick ? (
-        <button type="button" onClick={onClick} className={cx(box, 'min-h-11')}>
-          {inside}
-        </button>
-      ) : (
-        <div className={box}>{inside}</div>
-      )}
+      <button
+        type="button"
+        aria-haspopup="dialog"
+        onClick={onClick}
+        className="flex min-h-11 w-full items-center gap-2 rounded-ctl bg-ground px-3 py-2.5 text-left text-14 hover:bg-line"
+      >
+        <Icon name="note" size={20} className="shrink-0 self-start" />
+        <span className="line-clamp-2 min-w-0 flex-1 wrap-anywhere">
+          <span className="sr-only">메모 보기, </span>
+          {time && <b>{time} </b>}
+          {cut(text.trim().replace(/\s+/g, ' '), 80)}
+        </span>
+        <Icon name="right" size={16} className="shrink-0 text-ink-2" />
+      </button>
     </li>
   )
 }

@@ -74,13 +74,13 @@ export function DayRoute({ day, dayIndex, onStop, onDetail, current, mustOnly }:
         text={m.text}
         time={m.time?.slice(0, 5)}
         line={slot > 0 && slot < all.length}
-        onClick={viewer ? undefined : () => memo.open(String(m.id))}
+        onClick={() => memo.open(String(m.id))}
       />
     ))
   const legRow = (from: ItineraryItem, to: ItineraryItem) => {
     const info = routeLeg(from, to)
     const { mode, memo: note } = legOf(from, to)
-    const text = info ? legText(info) : viewer ? '' : '이동수단 고르기'
+    const text = info ? legText(info) : note ? '이동 메모' : viewer ? '' : '이동수단 미정'
     return (
       <Leg
         icon={info?.icon ?? 'route'}
@@ -88,8 +88,8 @@ export function DayRoute({ day, dayIndex, onStop, onDetail, current, mustOnly }:
         text={text}
         memo={note}
         chosen={mode !== null}
-        label={`${from.title}에서 ${to.title}까지, ${info ? text : '아직 안 정함'}${note ? `, ${note}` : ''}. 이동수단 바꾸기`}
-        onClick={viewer ? undefined : () => leg.open(`${from.id}-${to.id}`)}
+        label={`${from.title}에서 ${to.title}까지, ${text}${note ? ', 메모 있음' : ''}. 경로 보기`}
+        onClick={text ? () => leg.open(`${from.id}-${to.id}`) : undefined}
       />
     )
   }

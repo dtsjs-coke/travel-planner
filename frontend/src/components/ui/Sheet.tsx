@@ -7,6 +7,19 @@ import { SheetCloseContext, SheetStackContext } from './overlay'
 
 const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])'
 
+// 보기에서 수정으로 교체되면 '수정' 단추도 사라진다. 이때는 보기를 열었던 줄로 돌아간다.
+const returnFocus = new WeakMap<HTMLElement, () => void>()
+
+function rememberOpener() {
+  const opener = document.activeElement as HTMLElement | null
+  const parent = opener?.closest<HTMLElement>('[aria-modal="true"]')
+  const fallback = parent && returnFocus.get(parent)
+  return () => {
+    if (opener?.isConnected) opener.focus({ preventScroll: true })
+    else fallback?.()
+  }
+}
+
 export interface SheetProps {
   title: ReactNode
   /** 제목 아래 14px */
@@ -48,11 +61,14 @@ export function Sheet({ title, sub, children, footer, onSubmit, onClose, unsaved
   if (asking && !unsaved) setAsking(false)
   const close = () => (unsaved ? setAsking(true) : leave())
   const panel = useRef<HTMLElement>(null)
-  const [opener] = useState(() => document.activeElement as HTMLElement | null)
+  const [focusOpener] = useState(rememberOpener)
   const restore = useRef<number | null>(null)
   const { register } = stack
 
-  useLayoutEffect(() => register(id), [register, id])
+  useLayoutEffect(() => {
+    if (panel.current) returnFocus.set(panel.current, focusOpener)
+    return register(id)
+  }, [register, id, focusOpener])
   // 로그인 화면이 덮은 동안에는 어느 시트도 맨 위가 아니다(`inert`, Esc와 Tab을 받지 않는다).
   const isTop = !stack.covered && stack.stack.at(-1) === id
 
@@ -72,11 +88,9 @@ export function Sheet({ title, sub, children, footer, onSubmit, onClose, unsaved
     if (restore.current !== null) clearTimeout(restore.current)
     return () => {
       // 아래 시트의 `inert`가 풀린 뒤에 돌려준다.
-      restore.current = window.setTimeout(() => {
-        if (opener?.isConnected) opener.focus({ preventScroll: true })
-      })
+      restore.current = window.setTimeout(focusOpener)
     }
-  }, [opener])
+  }, [focusOpener])
 
   const latest = useRef({ close, isTop, onSubmit })
   useEffect(() => {

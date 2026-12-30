@@ -15,12 +15,15 @@ export const SHEET_TITLES = {
   viewcode: '보기용 코드',
   // 7.2 일정과 장소 (1-나)
   stop: '장소',
+  stopedit: '장소 수정',
   stopfix: '장소 고치기',
   add: '장소 추가',
   sort: '가까운 순서로 놓기',
   putday: '며칠째에 갈까요?',
-  leg: '이동수단',
+  leg: '경로 정보',
+  legedit: '이동수단 수정',
   memo: '메모',
+  memoedit: '메모 수정',
   // 7.3 주변 찾기와 종류 (1-다)
   reg: '직접 등록',
   cands: '어느 곳인가요?',

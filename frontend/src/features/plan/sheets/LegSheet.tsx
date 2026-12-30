@@ -1,4 +1,4 @@
-/** `leg`(value "앞 장소 id-다음 장소 id"): 이동수단과 이동 메모. 저장 단추로만 저장한다(ADR-0020). */
+/** `leg`는 경로 보기, `legedit`는 이동수단과 이동 메모 수정(value "앞 장소 id-다음 장소 id", ADR-0020). */
 import { useState } from 'react'
 import { setLegs, type LegInput } from '../../../api/route'
 import { getTripBundle } from '../../../api/trips'
@@ -15,13 +15,14 @@ import { useNotify } from '../../../hooks/useNotify'
 import { ro } from '../../../lib/korean'
 import { lockReason } from '../../../lib/lockReason'
 import { parseDate } from '../../../lib/dates'
-import { directionsUrl, LEG_MODES, legInfo } from '../../../lib/travelText'
+import { directionsUrl, LEG_MODES, legInfo, legText } from '../../../lib/travelText'
 import type { ItineraryItem, LegMode, TripBundle } from '../../../types/models'
 import { Clash } from '../../prep/Clash'
 import { GONE } from '../../prep/edits'
 import type { SheetViewProps } from '../../shell/sheets'
 import { useTrip, useTripSave } from '../../shell/tripContext'
 import { dayLegs, legOf, type LegChoice } from '../route'
+import { DetailSheet, MemoText } from './DetailSheet'
 
 const MOVED = '장소가 지워졌거나 순서가 바뀌었어요. 다시 골라 주세요.'
 
@@ -34,17 +35,36 @@ function findLeg(days: TripBundle['days'], value: string | undefined) {
   return null
 }
 
-export function LegSheet({ value, close }: SheetViewProps) {
+export function LegEditSheet(props: SheetViewProps) {
+  return <LegSheet {...props} editing />
+}
+
+export function LegSheet({ value, close, editing = false }: SheetViewProps & { editing?: boolean }) {
   const { days } = useTrip()
   const found = findLeg(days, value)
-  if (!found) {
+  if (!found || !value) {
     return (
       <Sheet title="이동수단">
         <p className="text-ink-2">{MOVED}</p>
       </Sheet>
     )
   }
-  return <Editor {...found} value={value!} close={close} />
+  if (editing) return <Editor {...found} value={value} close={close} />
+  const { from, to } = found
+  const { mode, memo } = legOf(from, to)
+  const info = legInfo(from, to, mode)
+  return (
+    <DetailSheet title="경로 정보" sub={`${from.title}에서 ${to.title}까지`} editor="legedit" value={value}>
+      <p className="mt-2 flex items-center gap-2 font-bold">
+        <Icon name={info?.icon ?? 'route'} size={20} />
+        {info ? legText(info) : '이동수단 미정'}
+      </p>
+      {memo && <div className="mt-3"><MemoText text={memo} /></div>}
+      {info?.travel && (
+        <LinkButton className="mt-4" wide icon="nav" href={directionsUrl(to, { from, travel: info.travel })}>길찾기</LinkButton>
+      )}
+    </DetailSheet>
+  )
 }
 
 const MODES: (LegMode | null)[] = [null, ...(Object.keys(LEG_MODES) as LegMode[])]
@@ -110,7 +130,7 @@ function Editor({ day, from, to, value, close }: { day: TripBundle['days'][numbe
   }
   const toMemo = () => {
     if (blocked()) return
-    const go = () => swap('memo', `after:${from.id}`)
+    const go = () => swap('memoedit', `after:${from.id}`)
     if (dirty) setNext(() => go)
     else go()
   }

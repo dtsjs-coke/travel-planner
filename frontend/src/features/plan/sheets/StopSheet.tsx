@@ -17,7 +17,7 @@ import { dayColor } from '../../../lib/dayColors'
 import { cut, ro } from '../../../lib/korean'
 import { lockReason } from '../../../lib/lockReason'
 import { directionsUrl, type Travel } from '../../../lib/travelText'
-import { useAuth, useViewer } from '../../../context/AuthContext'
+import { useAuth } from '../../../context/AuthContext'
 import type { ItineraryItem } from '../../../types/models'
 import { Clash } from '../../prep/Clash'
 import { GONE } from '../../prep/edits'
@@ -28,10 +28,14 @@ import { useRegDraft } from '../../find/regDraft'
 import { chosenTravel } from '../route'
 import { findItem, mapsViewUrl, timeText } from '../stops'
 import { useStopToggles } from '../useVisit'
+import { DetailSheet, MemoText } from './DetailSheet'
 
-export function StopSheet({ value, close }: SheetViewProps) {
+export function StopEditSheet(props: SheetViewProps) {
+  return <StopSheet {...props} editing />
+}
+
+export function StopSheet({ value, close, editing = false }: SheetViewProps & { editing?: boolean }) {
   const { days } = useTrip()
-  const viewer = useViewer()
   const found = findItem(days, Number(value))
   // 지우거나 옮기는 사이에 잠깐 없을 수 있다.
   if (!found) {
@@ -42,8 +46,8 @@ export function StopSheet({ value, close }: SheetViewProps) {
     )
   }
   const travel = chosenTravel(found.items[found.index - 1], found.item)
-  if (viewer) return <StopView item={found.item} dayIndex={found.dayIndex} index={found.index} travel={travel} />
-  return <Stop key={found.item.id} item={found.item} dayIndex={found.dayIndex} index={found.index} travel={travel} close={close} />
+  const props = { item: found.item, dayIndex: found.dayIndex, index: found.index, travel }
+  return editing ? <Stop key={found.item.id} {...props} close={close} /> : <StopView {...props} />
 }
 
 const formOf = (item: ItineraryItem) => ({ notes: item.notes ?? '', start_time: item.start_time?.slice(0, 5) ?? '' })
@@ -252,7 +256,7 @@ function Stop({ item, dayIndex, index, travel, close }: StopProps & { close: () 
   )
 }
 
-/** 보기만 하는 사람의 장소 시트. 고치는 것은 없고 빈 값은 자리를 만들지 않는다. */
+/** 두 접속 방식 모두 장소를 누르면 먼저 내용을 본다. */
 function StopView({ item, dayIndex, index, travel }: StopProps) {
   const { bundle } = useTrip()
   const spent = bundle.expenses.filter((e) => e.itinerary_item_id === item.id)
@@ -260,7 +264,7 @@ function StopView({ item, dayIndex, index, travel }: StopProps) {
   const sub = [`${dayIndex + 1}일차 ${index + 1}번째`, item.place_category, item.address].filter(Boolean).join(', ')
   const row = 'flex min-h-14 items-center gap-3 border-t border-line'
   return (
-    <Sheet title={item.title} sub={<span className="block break-words">{sub}</span>}>
+    <DetailSheet title={item.title} sub={<span className="block break-words">{sub}</span>} editor="stopedit" value={String(item.id)}>
       <LinkButton data-autofocus variant="primary" wide icon="nav" href={directionsUrl(item, { travel })}>길찾기</LinkButton>
       {(item.visited_at || item.is_must_visit) && (
         <p className="mt-3 flex flex-wrap gap-x-4 font-bold">
@@ -278,7 +282,7 @@ function StopView({ item, dayIndex, index, travel }: StopProps) {
           )}
         </p>
       )}
-      {item.notes && <p className="mt-4 break-words whitespace-pre-wrap">{item.notes}</p>}
+      {item.notes && <div className="mt-4"><MemoText text={item.notes} /></div>}
       <div className="mt-4">
         {time && (
           <div className={row}>
@@ -298,6 +302,6 @@ function StopView({ item, dayIndex, index, travel }: StopProps) {
           </a>
         </div>
       </div>
-    </Sheet>
+    </DetailSheet>
   )
 }

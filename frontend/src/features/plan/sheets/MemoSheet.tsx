@@ -1,5 +1,5 @@
 /**
- * `memo`: 장소 사이의 메모(ADR-0020). 저장 단추로만 저장한다.
+ * `memo`는 보기, `memoedit`는 추가와 수정(ADR-0020). 저장 단추로만 저장한다.
  * value: 고칠 때 메모 id, 새로 적을 때 `after:<앞 장소 id>` 또는 `day:<날 id>`(그날의 맨 뒤).
  */
 import { useRef, useState } from 'react'
@@ -20,6 +20,7 @@ import type { SheetViewProps } from '../../shell/sheets'
 import { useTrip, useTripSave } from '../../shell/tripContext'
 import { memoAfter } from '../route'
 import { byPosition, findItem } from '../stops'
+import { DetailSheet, MemoText } from './DetailSheet'
 
 type Day = TripBundle['days'][number]
 interface Fields {
@@ -48,20 +49,35 @@ function target(days: TripBundle['days'], value = ''): { day: Day; id: number | 
   return day ? { day, id: null, fields: { ...blank, after_item_id: byPosition(day.items).at(-1)?.id ?? null } } : null
 }
 
-export function MemoSheet({ value, close }: SheetViewProps) {
+export function MemoSheet({ value }: SheetViewProps) {
+  const { days } = useTrip()
+  const memo = findMemo(days, Number(value))
+  if (!memo) return <MissingMemo />
+  const { day, id, fields } = memo
+  const when = [`${days.indexOf(day) + 1}일차`, longDate(day.date), fields.time].filter(Boolean).join(' · ')
+  return (
+    <DetailSheet title="메모" sub={when} editor="memoedit" value={String(id)}>
+      <div className="mt-2"><MemoText text={fields.text} /></div>
+    </DetailSheet>
+  )
+}
+
+function MissingMemo() {
+  return (
+    <Sheet title="메모">
+      <p className="text-ink-2">지워졌거나 찾을 수 없는 메모예요.</p>
+    </Sheet>
+  )
+}
+
+export function MemoEditSheet({ value, close }: SheetViewProps) {
   const { days } = useTrip()
   const now = target(days, value)
   // 지우거나 저장하는 사이에도 편집기가 남아 닫기까지 마치게 마지막 것을 들고 있는다.
   const [last, setLast] = useState(now)
   if (now && now.day !== last?.day) setLast(now)
   const shown = now ?? last
-  if (!shown) {
-    return (
-      <Sheet title="메모">
-        <p className="text-ink-2">지워졌거나 찾을 수 없는 메모예요.</p>
-      </Sheet>
-    )
-  }
+  if (!shown) return <MissingMemo />
   return <Editor {...shown} close={close} />
 }
 
@@ -112,7 +128,7 @@ function Editor({ day, id, fields, close }: { day: Day; id: number | null; field
   }
   return (
     <Sheet
-      title={id === null ? '메모 넣기' : '메모'}
+      title={id === null ? '메모 넣기' : '메모 수정'}
       sub={`${days.findIndex((d) => d.id === day.id) + 1}일차 ${longDate(day.date)}`}
       unsaved={unsaved}
       onSubmit={() => void saveAndClose()}
