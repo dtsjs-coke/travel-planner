@@ -38,7 +38,6 @@ from app.services.expenses import load_trip_expenses
 from app.services.notes import load_trip_notes
 from app.services.people import participant_ids
 from app.services.saved_places import build_saved_places, list_saved_places
-from app.services.view_codes import shows_expenses
 
 # 동행에게도 여는 라우터(ADR-0019). 편집자만 쓰는 API는 여기에 더하지 않는다.
 viewer_router = APIRouter(tags=["bundle"], dependencies=[Depends(get_access)])
@@ -180,4 +179,5 @@ def get_trip_bundle(
     if access.can_edit:
         return bundle
     # 명단은 남은 것으로 고르므로 지출을 먼저 뺀다.
-    return only_this_trip(bundle if shows_expenses(db, trip.id) else without_expenses(bundle))
+    bundle.shared_edit = trip.id in access.edit_ids
+    return only_this_trip(bundle if trip.id in access.expense_ids else without_expenses(bundle))

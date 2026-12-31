@@ -7,7 +7,8 @@ from sqlalchemy import func
 from sqlmodel import Session, select
 
 from app.db import get_db
-from app.deps import get_trip_or_404, require_session
+from app.deps import get_trip_or_404
+from app.trip_access import require_trip_write
 from app.errors import ApiError
 from app.models import TripNote, TripNoteReply
 from app.schemas import (
@@ -21,7 +22,7 @@ from app.services.notes import live_replies, load_trip_notes, note_read
 from app.services.people import check_person
 from app.services.trash import purge_expired
 
-router = APIRouter(tags=["notes"], dependencies=[Depends(require_session)])
+router = APIRouter(tags=["notes"], dependencies=[Depends(require_trip_write("notes"))])
 
 MAX_TRIP_NOTES = 200
 MAX_NOTE_REPLIES = 50

@@ -22,6 +22,105 @@ class ExpenseTest(support.ApiTestCase):
     def listing(self):
         return self.ok(self.client.get(self.url))
 
+    def test_leg_is_one_real_expense_with_normal_settlement_and_retry(self):
+        day = self.trip["days"][1]
+        a, b = [self.make_item(day["id"], title)["id"] for title in ("공항", "숙소")]
+        leg = {"from_item_id": a, "to_item_id": b}
+        payload = dict(title="택시", leg=leg, currency="JPY", fx_rate=9, payer_id=1, client_id="taxi-1")
+        fare = self.add(**payload)
+        self.assertEqual(self.add(status=200, **payload)["id"], fare["id"])
+        self.assertEqual((fare["spent_on"], fare["itinerary_item_id"], fare["leg"]), (day["date"], None, leg))
+        listing = self.listing()
+        self.assertEqual(listing["expenses"], [fare])
+        self.assertEqual(listing["summary"]["total"], 9000)
+        self.assertEqual(listing["summary"]["transfers"], [{"from_person_id": 2, "to_person_id": 1, "amount": 4500}])
+        updated = self.patch(fare, title="공항 택시", amount=1200)
+        self.assertEqual(updated["leg"], leg)
+        self.assertEqual(self.listing()["summary"]["total"], 10800)
+        url = f"/api/expenses/{fare['id']}"
+        self.assertEqual(self.client.patch(url, json={"itinerary_item_id": b}).status_code, 422)
+        self.ok(self.client.delete(url), 204)
+        self.assertEqual(self.listing()["summary"]["total"], 0)
+        self.assertEqual(self.ok(self.client.post(f"{url}/restore"))["leg"], leg)
+        trip_url = f"/api/trips/{self.trip['id']}"
+        code = self.ok(self.client.put(f"{trip_url}/view-code", json={}))["code"]
+        with support.TestClient(support.app) as viewer:
+            self.ok(viewer.post("/api/auth/login", json={"passcode": code}))
+            self.assertEqual(self.ok(viewer.get(f"{trip_url}/bundle"))["expenses"][0]["leg"], leg)
+            self.ok(self.client.patch(f"{trip_url}/view-code", json={"show_expenses": False}))
+            hidden = self.ok(viewer.get(f"{trip_url}/bundle"))
+            self.assertEqual((hidden["expenses"], hidden["expense_summary"]["total"]), ([], 0))
+            self.assertNotIn("공항 택시", str(hidden))
+
+    def test_leg_requires_live_adjacent_items_in_this_trip(self):
+        day = self.trip["days"][0]["id"]
+        a, b, c = [self.make_item(day, title)["id"] for title in "abc"]
+        other_day = self.make_item(self.trip["days"][1]["id"])["id"]
+        other_trip = self.make_trip()
+        x, y = [self.make_item(other_trip["days"][0]["id"], title)["id"] for title in "xy"]
+        for start, end in [(a, a), (a, c), (b, a), (a, other_day), (x, y), (a, x)]:
+            self.add(status=422, leg={"from_item_id": start, "to_item_id": end})
+        leg = {"from_item_id": a, "to_item_id": b}
+        self.add(status=422, leg=leg, itinerary_item_id=b)
+        self.assertEqual(self.listing()["expenses"], [])
+        self.add(leg=leg)
+        self.add(leg=leg, title="통행료", amount=500)
+        self.ok(self.client.delete(f"/api/items/{a}"), 204)
+        self.add(status=422, leg=leg)
+        self.assertEqual(self.listing()["summary"]["total"], 1500)
+        self.ok(self.client.post(f"/api/items/{a}/restore"))
+        self.assertEqual([e["leg"] for e in self.listing()["expenses"]], [leg, leg])
+
+    def test_link_existing_expense_and_choose_one_or_both(self):
+        for keep, expected in [("incoming", 400), ("existing", 300), ("both", 700)]:
+            with self.subTest(keep=keep):
+                item = self.make_item(self.trip["days"][0]["id"])
+                a = self.add(itinerary_item_id=item["id"], amount=300, payer_id=1)
+                b = self.add(amount=400, payer_id=2)
+                payload = {"target": item["id"], "keep": keep, "seen": {e["id"]: e["updated_at"] for e in [a, b]}}
+                if keep != "both":
+                    payload["duplicate_id"] = a["id"]
+                url = f"/api/expenses/{b['id']}/link"
+                result = self.ok(self.client.post(url, json=payload))
+                self.assertEqual(result["itinerary_item_id"], item["id"])
+                self.assertEqual(result["id"], (a if keep == "existing" else b)["id"])
+                linked = [e for e in self.listing()["expenses"] if e["itinerary_item_id"] == item["id"]]
+                self.assertEqual(sum(e["amount"] for e in linked), expected)
+                self.assertIn(self.client.post(url, json=payload).status_code, (409, 422))
+        self.assertEqual(self.listing()["summary"]["total"], 1400)
+
+    def test_link_rejects_stale_or_unrelated_charge_and_supports_legs(self):
+        a, b = [self.make_item(self.trip["days"][0]["id"])["id"] for _ in range(2)]
+        other = self.make_item(self.make_trip()["days"][0]["id"])
+        charge = self.add(amount=500)
+        url = f"/api/expenses/{charge['id']}/link"
+        body = {"target": other["id"], "keep": "both", "seen": {charge["id"]: charge["updated_at"]}}
+        self.assertEqual(self.client.post(url, json=body).status_code, 422)
+        old = self.add(itinerary_item_id=a)
+        body["target"] = a
+        self.assertEqual(self.client.post(url, json=body).status_code, 409)
+        body["target"] = {"from_item_id": a, "to_item_id": b}
+        invalid = {**body, "keep": "incoming", "duplicate_id": old["id"]}
+        self.assertEqual(self.client.post(url, json=invalid).status_code, 422)
+        saved = self.ok(self.client.post(url, json=body))
+        self.assertEqual(saved["leg"], body["target"])
+        unlinked = self.ok(self.client.post(url, json={"target": None, "seen": {saved["id"]: saved["updated_at"]}, "keep": "both"}))
+        self.assertIsNone(unlinked["leg"])
+        self.assertEqual(self.listing()["summary"]["total"], 1500)
+
+    def test_compare_already_connected_duplicates_without_touching_other_charges(self):
+        item = self.make_item(self.trip["days"][0]["id"])
+        a, b, c = [self.add(amount=n, itinerary_item_id=item["id"]) for n in (300, 400, 500)]
+        url = f"/api/expenses/{b['id']}/link"
+        body = {"target": item["id"], "keep": "existing", "duplicate_id": a["id"],
+                "seen": {e["id"]: e["updated_at"] for e in (a, b, c)}}
+        self.patch(c, amount=600)
+        self.assertEqual(self.client.post(url, json=body).status_code, 409)
+        body["seen"] = {e["id"]: e["updated_at"] for e in self.listing()["expenses"]}
+        self.ok(self.client.post(url, json=body))
+        self.assertEqual(self.listing()["summary"]["total"], 900)
+        self.assertEqual({e["id"] for e in self.listing()["expenses"]}, {a["id"], c["id"]})
+
     def money(self, e):
         return (e["amount"], e["currency"], e["base_amount"], e["fx_rate"], e["fx_source"])
 

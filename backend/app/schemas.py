@@ -1343,7 +1343,21 @@ class _ExpenseFields(BaseModel):
         return _normalize_optional_text(value, field_label="memo", max_length=MAX_EXPENSE_MEMO_LENGTH)
 
 
+class ExpenseLegRef(ORMModel):
+    from_item_id: int
+    to_item_id: int
+
+
+class ExpenseLink(BaseModel):
+    """일정 ID, 이동 구간 또는 연결 해제. 확인한 지출들의 버전도 함께 보낸다."""
+    target: int | ExpenseLegRef | None
+    seen: dict[int, str]
+    keep: Literal["both", "incoming", "existing"]
+    duplicate_id: int | None = None
+
+
 class ExpenseCreate(_ExpenseFields):
+    leg: ExpenseLegRef | None = None
     client_id: str | None = None
     title: str
     amount: Decimal = Field(ge=0, le=MAX_EXPENSE_AMOUNT, allow_inf_nan=False)
@@ -1385,6 +1399,7 @@ class ExpenseShareRead(BaseModel):
 class ExpenseRead(BaseModel):
     id: int
     trip_id: int
+    leg: ExpenseLegRef | None = None
     title: str
     amount: int | float
     currency: str
@@ -1730,11 +1745,12 @@ class TripCopyRequest(BaseModel):
         return _required_text(value, field_label="name", max_length=MAX_TRIP_NAME_LENGTH)
 
 
-# --- 보기용 접속코드 (ADR-0019) ---------------------------------------------------
+# --- 공유용 코드 -------------------------------------------------------------------
 
 
 class ViewCodeOptions(BaseModel):
     show_expenses: bool = True  # 동행에게 지출을 보일지
+    allow_edit: bool = False
 
 
 class ViewCodeRead(ViewCodeOptions):
@@ -1764,6 +1780,7 @@ class TripBundle(BaseModel):
     expenses: list[ExpenseRead]
     expense_summary: dict[str, Any]
     expenses_hidden: bool = False  # 동행에게 지출을 보이지 않기로 했다. 지출은 비어 있다.
+    shared_edit: bool = False  # 이 여행에서만 공유용 코드로 수정할 수 있다.
     checklist: list[ChecklistItemRead]
     notes: list[TripNoteRead]
     saved_places: list[SavedPlaceRead]

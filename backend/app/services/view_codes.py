@@ -1,4 +1,4 @@
-"""여행별 보기용 접속코드(ADR-0019, 명세 `docs/plans/2026-12-25_view-code-spec.md` 2장).
+"""여행별 공유용 코드. 수정 권한과 지출 공개 여부는 요청마다 확인한다.
 
 코드는 `routers/view_code.py`로만 나간다. 로그, 오류 응답, 묶음에 넣지 않는다.
 """
@@ -40,18 +40,17 @@ def find_view_code(db: Session, text: str) -> TripViewCode | None:
     ).first()
 
 
-def live_trip_ids(db: Session, grants: Mapping[int, str]) -> tuple[int, ...]:
-    """토큰에 적힌 {여행: key} 중 지금도 볼 수 있는 여행. 코드를 바꾸면 key가 달라져 빠진다."""
+def live_permissions(db: Session, grants: Mapping[int, str]) -> dict[int, tuple[bool, bool]]:
+    """유효한 코드에 대해서만 로그인 순으로 (수정 허용, 지출 공개)를 돌려준다."""
     if not grants:
-        return ()
-    keys = dict(
-        db.exec(
-            select(TripViewCode.trip_id, TripViewCode.key)
-            .join(Trip, Trip.id == TripViewCode.trip_id)
-            .where(TripViewCode.trip_id.in_(list(grants)), Trip.deleted_at.is_(None))
-        ).all()
-    )
-    return tuple(trip_id for trip_id, key in grants.items() if keys.get(trip_id) == key)
+        return {}
+    rows = db.exec(
+        select(TripViewCode.trip_id, TripViewCode.key, TripViewCode.allow_edit, TripViewCode.show_expenses)
+        .join(Trip, Trip.id == TripViewCode.trip_id)
+        .where(TripViewCode.trip_id.in_(list(grants)), Trip.deleted_at.is_(None))
+    ).all()
+    live = {t: (edit, show) for t, key, edit, show in rows if grants.get(t) == key}
+    return {t: live[t] for t in grants if t in live}
 
 
 def _new_values() -> dict:
@@ -66,12 +65,7 @@ def read_view_code(db: Session, trip_id: int) -> ViewCodeRead:
     row = db.get(TripViewCode, trip_id)
     if row is None:
         return ViewCodeRead(code=None, created_at=None)
-    return ViewCodeRead(code=row.code, created_at=row.created_at, show_expenses=row.show_expenses)
-
-
-def shows_expenses(db: Session, trip_id: int) -> bool:
-    """동행에게 지출을 보일지. 그사이 코드를 껐으면 보이지 않는다."""
-    return bool(db.exec(select(TripViewCode.show_expenses).where(TripViewCode.trip_id == trip_id)).first())
+    return ViewCodeRead(code=row.code, created_at=row.created_at, show_expenses=row.show_expenses, allow_edit=row.allow_edit)
 
 
 def _gave_up() -> RuntimeError:
@@ -79,12 +73,12 @@ def _gave_up() -> RuntimeError:
     return RuntimeError("could not issue a view code")
 
 
-def ensure_view_code(db: Session, trip_id: int, *, show_expenses: bool = True) -> ViewCodeRead:
+def ensure_view_code(db: Session, trip_id: int, *, show_expenses: bool = True, allow_edit: bool = False) -> ViewCodeRead:
     """있으면 있는 코드, 없으면 새 코드(`show_expenses`는 이때만 쓴다). 둘이 동시에 불러도 하나만 남고 같은 것을 받는다."""
     for _ in range(_ATTEMPTS):
         if db.get(TripViewCode, trip_id) is not None:
             return read_view_code(db, trip_id)
-        db.add(TripViewCode(trip_id=trip_id, show_expenses=show_expenses, **_new_values()))
+        db.add(TripViewCode(trip_id=trip_id, show_expenses=show_expenses, allow_edit=allow_edit, **_new_values()))
         try:
             db.commit()
             return read_view_code(db, trip_id)

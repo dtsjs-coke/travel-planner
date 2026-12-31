@@ -6,8 +6,8 @@ from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal
 from sqlmodel import Session, select
 
 from app.errors import ApiError
-from app.models import Currency, Expense, ExpenseShare, ItineraryItem, Trip
-from app.schemas import ExpenseRead, ExpenseShareRead
+from app.models import Currency, Expense, ExpenseLeg, ExpenseShare, ItineraryItem, Trip
+from app.schemas import ExpenseLegRef, ExpenseRead, ExpenseShareRead
 from app.services.currencies import default_decimals, normalize_code
 from app.services.expense_summary import ExpenseRow, build_summary, split_even, to_amount
 from app.services.people import participant_ids
@@ -106,6 +106,7 @@ def _read(
     share_ids: list[int],
     decimals: dict[str, int],
     hidden_item_ids: set[int],
+    leg: ExpenseLeg | None,
 ) -> ExpenseRead:
     base = expense.base_amount_minor
     base_decimals = decimals[expense.base_currency]
@@ -135,6 +136,7 @@ def _read(
         memo=expense.memo,
         # 지운 일정과의 연결은 보이지 않게 한다. 일정을 복원하면 다시 나온다.
         itinerary_item_id=None if item_id in hidden_item_ids else item_id,
+        leg=ExpenseLegRef.model_validate(leg) if leg else None,
         created_at=expense.created_at,
         updated_at=expense.updated_at,
     )
@@ -160,7 +162,7 @@ def read_expense(db: Session, expense: Expense) -> ExpenseRead:
         item = db.get(ItineraryItem, expense.itinerary_item_id)
         if item is None or item.deleted_at is not None:
             hidden.add(expense.itinerary_item_id)
-    return _read(expense, share_ids_of(db, expense.id), _decimals(db), hidden)
+    return _read(expense, share_ids_of(db, expense.id), _decimals(db), hidden, db.get(ExpenseLeg, expense.id))
 
 
 def load_trip_expenses(
@@ -175,10 +177,14 @@ def load_trip_expenses(
     `members`(참여자 id)와 `decimals`(통화 자릿수)를 이미 읽었으면 넘겨 쿼리를 아낀다.
     """
     live = (Expense.trip_id == trip.id, Expense.deleted_at.is_(None))
-    expenses = db.exec(
-        select(Expense).where(*live).order_by(Expense.spent_on.desc(), Expense.id.desc())
+    # 지출당 연결이 최대 하나라 합계에 같은 금액이 두 번 들어가지 않는다.
+    rows = db.exec(
+        select(Expense, ExpenseLeg)
+        .outerjoin(ExpenseLeg, ExpenseLeg.expense_id == Expense.id)
+        .where(*live)
+        .order_by(Expense.spent_on.desc(), Expense.id.desc())
     ).all()
-    shares: dict[int, list[int]] = {e.id: [] for e in expenses}
+    shares: dict[int, list[int]] = {e.id: [] for e, _ in rows}
     for expense_id, person_id in db.exec(
         select(ExpenseShare.expense_id, ExpenseShare.person_id)
         .join(Expense, Expense.id == ExpenseShare.expense_id)
@@ -209,10 +215,10 @@ def load_trip_expenses(
                 payment_method_id=e.payment_method_id,
                 spent_on=e.spent_on,
             )
-            for e in expenses
+            for e, _ in rows
         ],
         base_currency=base_currency,
         participant_ids=participant_ids(db, trip.id) if members is None else members,
         decimals=decimals,
     )
-    return [_read(e, shares[e.id], decimals, hidden) for e in expenses], summary
+    return [_read(e, shares[e.id], decimals, hidden, leg) for e, leg in rows], summary

@@ -109,6 +109,7 @@ class MigrationTest(unittest.TestCase):
         self.upgrade()
         self.sql(insert, (2, "bbbb3333"))  # 옛 서버가 새 스키마에 적을 때
         self.assertEqual(self.sql("SELECT trip_id, show_expenses FROM trip_view_code ORDER BY 1"), [(1, 1), (2, 1)])
+        self.assertEqual(self.sql("SELECT trip_id, allow_edit FROM trip_view_code ORDER BY 1"), [(1, 0), (2, 0)])
 
     def test_route_columns_do_not_disturb_the_old_server(self):
         self.seed()
@@ -127,6 +128,16 @@ class MigrationTest(unittest.TestCase):
             self.sql("SELECT DISTINCT leg_from_id, leg_mode, leg_memo FROM itinerary_item"), [(None, None, None)]
         )
         self.assertEqual(self.sql("SELECT COUNT(*) FROM route_memo"), [(0,)])
+
+    def test_leg_upgrade_preserves_existing_expenses_and_shares(self):
+        self.seed()
+        self.upgrade("f5b9d2a86c31")
+        expenses = self.sql("SELECT * FROM expense ORDER BY id")
+        shares = self.sql("SELECT * FROM expense_share ORDER BY expense_id, person_id")
+        self.upgrade()
+        self.assertEqual(self.sql("SELECT * FROM expense_leg"), [])
+        self.assertEqual(self.sql("SELECT * FROM expense ORDER BY id"), expenses)
+        self.assertEqual(self.sql("SELECT * FROM expense_share ORDER BY expense_id, person_id"), shares)
 
     def test_without_settings_row(self):
         self.seed()

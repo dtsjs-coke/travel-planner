@@ -13,7 +13,7 @@ from app.config import settings
 from app.db import get_db
 from app.errors import ApiError
 from app.services.login_guard import guard
-from app.services.view_codes import find_view_code, live_trip_ids
+from app.services.view_codes import find_view_code, live_permissions
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -29,8 +29,10 @@ class LoginRequest(BaseModel):
 
 @dataclass(frozen=True)
 class Access:
-    can_edit: bool
+    can_edit: bool  # 소유자 전용 API. 공유용 코드는 이 값이 항상 거짓이다.
     trip_ids: tuple[int, ...] = ()  # 동행이 지금 볼 수 있는 여행. 편집자는 모두 보므로 비워 둔다.
+    edit_ids: tuple[int, ...] = ()
+    expense_ids: tuple[int, ...] = ()
 
     def can_view(self, trip_id: int) -> bool:
         return self.can_edit or trip_id in self.trip_ids
@@ -59,10 +61,15 @@ def get_access(request: Request, db: Session = Depends(get_db)) -> Access:
     payload = _read_token(request)
     if payload.get("authorized"):
         return Access(can_edit=True)
-    trip_ids = live_trip_ids(db, _view_grants(payload))
-    if not trip_ids:
+    permissions = live_permissions(db, _view_grants(payload))
+    if not permissions:
         raise HTTPException(status_code=401, detail="Not authenticated")
-    return Access(can_edit=False, trip_ids=trip_ids)
+    return Access(
+        can_edit=False,
+        trip_ids=tuple(permissions),
+        edit_ids=tuple(t for t, (edit, _) in permissions.items() if edit),
+        expense_ids=tuple(t for t, (_, show) in permissions.items() if show),
+    )
 
 
 def _cookie_attrs() -> dict:

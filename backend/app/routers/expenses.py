@@ -8,10 +8,11 @@ from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, delete, select
 
 from app.db import get_db
-from app.deps import get_trip_or_404, require_session
+from app.deps import get_trip_or_404
+from app.trip_access import check_shared_choice, require_trip_write
 from app.errors import ApiError, invalid_reference
-from app.models import Choice, Currency, Day, Expense, ExpenseShare, ItineraryItem, Trip
-from app.schemas import ExpenseCreate, ExpenseListRead, ExpenseRead, ExpenseUpdate
+from app.models import Choice, Currency, Day, Expense, ExpenseLeg, ExpenseShare, ItineraryItem, Trip
+from app.schemas import ExpenseCreate, ExpenseLegRef, ExpenseLink, ExpenseListRead, ExpenseRead, ExpenseUpdate
 from app.services.currencies import ensure_currency, normalize_code
 from app.services.expenses import (
     apply_money,
@@ -26,7 +27,7 @@ from app.services.expenses import (
 from app.services.people import participant_ids
 from app.services.trash import purge_expired
 
-router = APIRouter(tags=["expenses"], dependencies=[Depends(require_session)])
+router = APIRouter(tags=["expenses"], dependencies=[Depends(require_trip_write("expenses"))])
 
 MAX_TRIP_EXPENSES = 1000
 
@@ -55,6 +56,10 @@ def _check_currency(db: Session, code: str, *, allowed: tuple[str, ...]) -> Curr
     currency = db.get(Currency, code)
     if currency is None or (currency.archived_at is not None and code not in allowed):
         raise invalid_reference("currency")
+    if db.info.get("shared_trip") and not currency.is_builtin and code not in allowed:
+        used = db.exec(select(Expense.id).where(Expense.trip_id == db.info["shared_trip"], Expense.currency == code, Expense.deleted_at.is_(None))).first()
+        if used is None:
+            raise invalid_reference("currency")
     return currency
 
 
@@ -64,6 +69,7 @@ def _check_choice(db: Session, choice_id: int | None, kind: str, field: str) -> 
     choice = db.get(Choice, choice_id)
     if not choice or choice.kind != kind or choice.archived_at is not None:
         raise invalid_reference(field)
+    check_shared_choice(db, choice, field)
 
 
 def _check_item(db: Session, item_id: int, trip_id: int) -> Day:
@@ -71,6 +77,19 @@ def _check_item(db: Session, item_id: int, trip_id: int) -> Day:
     day = db.get(Day, item.day_id) if item and item.deleted_at is None else None
     if day is None or day.trip_id != trip_id:
         raise invalid_reference("itinerary_item_id")
+    return day
+
+
+def _check_leg(db: Session, leg: ExpenseLegRef, trip_id: int) -> Day:
+    """등록 시점에 같은 여행, 같은 날의 연속한 두 장소인지 순서까지 확인한다."""
+    day = _check_item(db, leg.from_item_id, trip_id)
+    ids = db.exec(
+        select(ItineraryItem.id)
+        .where(ItineraryItem.day_id == day.id, ItineraryItem.deleted_at.is_(None))
+        .order_by(ItineraryItem.position, ItineraryItem.id)
+    ).all()
+    if (leg.from_item_id, leg.to_item_id) not in zip(ids, ids[1:]):
+        raise invalid_reference("leg")
     return day
 
 
@@ -133,7 +152,11 @@ def create_expense(
     base = db.get(Currency, base_code)
 
     day = None
-    if body.itinerary_item_id is not None:
+    if body.leg is not None:
+        if body.itinerary_item_id is not None:
+            raise invalid_reference("itinerary_item_id")
+        day = _check_leg(db, body.leg, trip_id)
+    elif body.itinerary_item_id is not None:
         day = _check_item(db, body.itinerary_item_id, trip_id)
     spent_on = body.spent_on or (day.date if day else today_kst())
 
@@ -179,6 +202,8 @@ def create_expense(
     db.add(expense)
     try:
         db.flush()
+        if body.leg is not None:
+            db.add(ExpenseLeg(expense_id=expense.id, **body.leg.model_dump()))
         for person_id in share_ids:
             db.add(ExpenseShare(expense_id=expense.id, person_id=person_id))
         db.commit()
@@ -208,6 +233,8 @@ def update_expense(expense_id: int, body: ExpenseUpdate, db: Session = Depends(g
             _check_choice(db, patch[field], kind, field)
     item_id = patch.get("itinerary_item_id")
     if item_id is not None and item_id != expense.itinerary_item_id:
+        if db.get(ExpenseLeg, expense.id) is not None:
+            raise invalid_reference("itinerary_item_id")
         _check_item(db, item_id, expense.trip_id)
 
     old_shares = share_ids_of(db, expense.id)
@@ -243,6 +270,76 @@ def update_expense(expense_id: int, body: ExpenseUpdate, db: Session = Depends(g
     db.commit()
     db.refresh(expense)
     return read_expense(db, expense)
+
+
+@router.post("/api/expenses/{expense_id}/link", response_model=ExpenseRead)
+def link_expense(expense_id: int, body: ExpenseLink, db: Session = Depends(get_db)):
+    """기존 지출을 연결한다. 선택한 중복 한 건만 같은 트랜잭션에서 휴지통으로 옮긴다."""
+    trip_id = db.exec(select(Expense.trip_id).where(Expense.id == expense_id)).first()
+    if trip_id is None:
+        raise HTTPException(status_code=404, detail="Expense not found")
+    get_trip_or_404(db, trip_id)
+    target = body.target
+    if target is not None:
+        # 한 일정에 동시에 두 사람이 연결해도 먼저 처리된 내역을 확인하게 한다.
+        destination = target if isinstance(target, int) else target.to_item_id
+        db.get(ItineraryItem, destination, with_for_update=True)
+        if isinstance(target, int):
+            _check_item(db, target, trip_id)
+            belongs = Expense.itinerary_item_id == target
+        else:
+            _check_leg(db, target, trip_id)
+            belongs = Expense.id.in_(select(ExpenseLeg.expense_id).where(
+                ExpenseLeg.from_item_id == target.from_item_id, ExpenseLeg.to_item_id == target.to_item_id,
+            ))
+    else:
+        belongs = False
+
+    rows = db.exec(
+        select(Expense).where(
+            Expense.trip_id == trip_id, Expense.deleted_at.is_(None),
+            (Expense.id == expense_id) | belongs,
+        ).order_by(Expense.id).with_for_update()
+    ).all()
+    checked = {e.id: e.updated_at.isoformat(timespec="milliseconds") + "Z" for e in rows}
+    if expense_id not in checked or checked != body.seen:
+        raise ApiError(409, "expense_link_changed", "Review the latest expenses")
+    entries = {e.id: e for e in rows}
+    incoming = entries.pop(expense_id)
+    leg = db.get(ExpenseLeg, expense_id)
+    already_linked = (
+        isinstance(target, int) and incoming.itinerary_item_id == target
+        or isinstance(target, ExpenseLegRef) and leg is not None and target == ExpenseLegRef.model_validate(leg)
+    )
+    if already_linked and body.keep == "both":
+        raise invalid_reference("target")
+    existing = entries.get(body.duplicate_id)
+    if (body.keep != "both" and existing is None) or (body.keep == "both" and body.duplicate_id is not None):
+        raise invalid_reference("duplicate_id")
+
+    now = dt.datetime.utcnow()
+    if body.keep == "existing":
+        # 일정에 붙은 지출을 남기면 다른 쪽은 연결을 바꾸지 않고 지운다.
+        incoming.deleted_at = incoming.updated_at = now
+        db.add(incoming)
+        survivor = existing
+    else:
+        if body.keep == "incoming":
+            existing.deleted_at = existing.updated_at = now
+            db.add(existing)
+        incoming.itinerary_item_id = target if isinstance(target, int) else None
+        if isinstance(target, ExpenseLegRef):
+            link = leg or ExpenseLeg(expense_id=incoming.id, **target.model_dump())
+            link.from_item_id, link.to_item_id = target.from_item_id, target.to_item_id
+            db.add(link)
+        elif leg:
+            db.delete(leg)
+        incoming.updated_at = now
+        db.add(incoming)
+        survivor = incoming
+    db.commit()
+    db.refresh(survivor)
+    return read_expense(db, survivor)
 
 
 @router.delete("/api/expenses/{expense_id}", status_code=204)

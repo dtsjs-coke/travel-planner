@@ -1,6 +1,6 @@
 import datetime as dt
 
-from sqlalchemy import BigInteger, Column, ForeignKey, Index, Integer, UniqueConstraint, true
+from sqlalchemy import BigInteger, Column, ForeignKey, Index, Integer, UniqueConstraint, false, true
 from sqlmodel import Field, SQLModel
 
 
@@ -260,6 +260,16 @@ class Expense(SQLModel, table=True):
     deleted_at: dt.datetime | None = None
 
 
+class ExpenseLeg(SQLModel, table=True):
+    """지출 하나를 출발·도착 장소에 연결한다. 장소가 사라져도 실제 지출은 남는다."""
+
+    __tablename__ = "expense_leg"
+
+    expense_id: int = Field(sa_column=_fk("expense.id", ondelete="CASCADE", primary_key=True))
+    from_item_id: int = Field(sa_column=_fk("itinerary_item.id", ondelete="CASCADE", nullable=False))
+    to_item_id: int = Field(sa_column=_fk("itinerary_item.id", ondelete="CASCADE", nullable=False))
+
+
 class ExpenseShare(SQLModel, table=True):
     __tablename__ = "expense_share"
 
@@ -357,6 +367,7 @@ class TripViewCode(SQLModel, table=True):
     code: str = Field(repr=False)
     key: str = Field(repr=False)  # 코드를 바꿀 때마다 달라진다. 동행의 토큰에 넣어 확인한다.
     show_expenses: bool = Field(default=True, sa_column_kwargs={"server_default": true()})  # 코드를 바꿔도 남는다
+    allow_edit: bool = Field(default=False, sa_column_kwargs={"server_default": false()})
     created_at: dt.datetime = Field(default_factory=dt.datetime.utcnow)
 
 

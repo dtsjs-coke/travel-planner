@@ -4,7 +4,8 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlmodel import Session, select
 
 from app.db import get_db
-from app.deps import get_trip_or_404, require_session
+from app.deps import get_trip_or_404
+from app.trip_access import check_legacy_fields, item_result, require_trip_write
 from app.models import Day, ItineraryItem, RouteMemo
 from app.schemas import (
     ItineraryItemCreate,
@@ -16,7 +17,7 @@ from app.schemas import (
 from app.services.legacy_cost import sync_legacy_cost
 from app.services.trash import purge_expired
 
-router = APIRouter(tags=["items"], dependencies=[Depends(require_session)])
+router = APIRouter(tags=["items"], dependencies=[Depends(require_trip_write("items"))])
 
 
 def _next_position(db: Session, day_id: int) -> int:
@@ -75,7 +76,7 @@ def _get_item_or_404(db: Session, item_id: int) -> ItineraryItem:
 @router.get("/api/days/{day_id}/items", response_model=list[ItineraryItemRead])
 def list_items(day_id: int, db: Session = Depends(get_db)):
     _check_day_trip(db, day_id)
-    return _day_items(db, day_id)
+    return [item_result(db, item) for item in _day_items(db, day_id)]
 
 
 @router.post("/api/days/{day_id}/items", response_model=ItineraryItemRead, status_code=201)
@@ -91,10 +92,11 @@ def create_item(day_id: int, body: ItineraryItemCreate, db: Session = Depends(ge
         **body.model_dump(exclude={"position"}),
     )
     db.add(item)
+    check_legacy_fields(db, body.model_fields_set)
     sync_legacy_cost(db, item, body.model_fields_set)
     db.commit()
     db.refresh(item)
-    return item
+    return item_result(db, item)
 
 
 @router.patch("/api/items/{item_id}", response_model=ItineraryItemRead)
@@ -110,10 +112,11 @@ def update_item(item_id: int, body: ItineraryItemUpdate, db: Session = Depends(g
         item.visited_at = dt.datetime.utcnow()
     item.updated_at = dt.datetime.utcnow()
     db.add(item)
+    check_legacy_fields(db, body.model_fields_set)
     sync_legacy_cost(db, item, body.model_fields_set)
     db.commit()
     db.refresh(item)
-    return item
+    return item_result(db, item)
 
 
 @router.delete("/api/items/{item_id}", status_code=204)
@@ -144,7 +147,7 @@ def restore_item(item_id: int, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail="Item not found")
     _check_day_trip(db, item.day_id)
     if item.deleted_at is None:
-        return item
+        return item_result(db, item)
 
     ordered = _day_items(db, item.day_id)
     ordered.insert(min(item.position, len(ordered)), item)
@@ -155,7 +158,7 @@ def restore_item(item_id: int, db: Session = Depends(get_db)):
         db.add(each)
     db.commit()
     db.refresh(item)
-    return item
+    return item_result(db, item)
 
 
 @router.post("/api/items/{item_id}/move", response_model=ItineraryItemRead)
@@ -171,7 +174,7 @@ def move_item(item_id: int, body: MoveItemRequest, db: Session = Depends(get_db)
     # 여기서 "맨 뒤로 붙이기"를 실행하면 재시도/더블탭이 같은 Day 안의 순서를
     # 몰래 바꿔버린다 — 이동 요청의 의도는 순서 변경이 아니다.
     if item.day_id == body.target_day_id:
-        return item
+        return item_result(db, item)
 
     target_day = db.get(Day, body.target_day_id)
     if not target_day:
@@ -224,7 +227,7 @@ def move_item(item_id: int, body: MoveItemRequest, db: Session = Depends(get_db)
 
     db.commit()
     db.refresh(item)
-    return item
+    return item_result(db, item)
 
 
 @router.post("/api/days/{day_id}/items/reorder", response_model=list[ItineraryItemRead])
@@ -241,4 +244,4 @@ def reorder_items(day_id: int, body: ReorderItemsRequest, db: Session = Depends(
         db.add(items_by_id[item_id])
     db.commit()
 
-    return _day_items(db, day_id)
+    return [item_result(db, item) for item in _day_items(db, day_id)]

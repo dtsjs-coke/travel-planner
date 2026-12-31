@@ -42,6 +42,9 @@ def check_person(db: Session, person_id: int | None, field: str) -> None:
     """담당, 작성자, 담은 사람: 있는 사람이고 보관되지 않아야 한다. 값이 바뀔 때만 부른다."""
     if person_id is None:
         return
+    trip_id = db.info.get("shared_trip")
+    if trip_id and person_id not in participant_ids(db, trip_id):
+        raise invalid_reference(field)
     person = db.get(Person, person_id)
     if person is None or person.archived_at is not None:
         raise invalid_reference(field)

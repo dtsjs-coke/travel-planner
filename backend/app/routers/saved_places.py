@@ -7,7 +7,8 @@ from sqlalchemy import func
 from sqlmodel import Session, select
 
 from app.db import get_db
-from app.deps import get_trip_or_404, require_session
+from app.deps import get_trip_or_404
+from app.trip_access import check_shared_choice, require_trip_write
 from app.errors import ApiError, invalid_reference
 from app.models import Choice, Day, ItineraryItem, SavedPlace
 from app.routers.items import make_room
@@ -27,7 +28,7 @@ from app.services.saved_places import (
 )
 from app.services.trash import purge_expired
 
-router = APIRouter(tags=["saved-places"], dependencies=[Depends(require_session)])
+router = APIRouter(tags=["saved-places"], dependencies=[Depends(require_trip_write("saved-places"))])
 
 MAX_TRIP_SAVED_PLACES = 300
 
@@ -55,6 +56,7 @@ def _check_category(db: Session, category_id: int) -> None:
     choice = db.get(Choice, category_id)
     if not choice or choice.kind != "place_category" or choice.archived_at is not None:
         raise invalid_reference("category_id")
+    check_shared_choice(db, choice, "category_id")
 
 
 @router.get("/api/trips/{trip_id}/saved-places", response_model=list[SavedPlaceRead])

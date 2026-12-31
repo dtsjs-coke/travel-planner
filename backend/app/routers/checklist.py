@@ -5,7 +5,8 @@ from sqlalchemy import func
 from sqlmodel import Session, select
 
 from app.db import get_db
-from app.deps import get_trip_or_404, require_session
+from app.deps import get_trip_or_404
+from app.trip_access import require_trip_write
 from app.errors import ApiError
 from app.models import ChecklistItem
 from app.schemas import (
@@ -18,7 +19,7 @@ from app.schemas import (
 from app.services.people import check_person
 from app.services.trash import purge_expired
 
-router = APIRouter(tags=["checklist"], dependencies=[Depends(require_session)])
+router = APIRouter(tags=["checklist"], dependencies=[Depends(require_trip_write("checklist"))])
 
 # 한 여행이 가질 수 있는 체크리스트 항목 수 상한. Day와 달리 자동 일괄 생성 경로가
 # 없어서(항상 사용자가 한 줄씩 입력) 오타 하나로 수천 행이 생기는 사고는 구조적으로

@@ -7,7 +7,8 @@ from sqlalchemy import func
 from sqlmodel import Session, select
 
 from app.db import get_db
-from app.deps import get_trip_or_404, require_session
+from app.deps import get_trip_or_404
+from app.trip_access import item_result, require_trip_write
 from app.errors import ApiError
 from app.models import Day, ItineraryItem, RouteMemo
 from app.schemas import (
@@ -19,7 +20,7 @@ from app.schemas import (
 )
 from app.services.trash import purge_expired
 
-router = APIRouter(tags=["route"], dependencies=[Depends(require_session)])
+router = APIRouter(tags=["route"], dependencies=[Depends(require_trip_write("route"))])
 
 MAX_DAY_MEMOS = 50
 
@@ -62,7 +63,7 @@ def set_legs(day_id: int, body: LegsUpdate, db: Session = Depends(get_db)):
     db.commit()
     for item in changed:
         db.refresh(item)
-    return changed
+    return [item_result(db, item) for item in changed]
 
 
 def _get_memo(db: Session, memo_id: int) -> RouteMemo:

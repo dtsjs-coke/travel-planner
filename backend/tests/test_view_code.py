@@ -126,11 +126,77 @@ class EveryRouteTest(ViewCodeCase):
                     self.assertEqual(self.call(viewer, method, path).status_code, 401)
 
 
+class SharedEditTest(ViewCodeCase):
+    def test_independent_options_bound_to_trip_and_current_code(self):
+        other = self.make_trip()
+        other_code = self.make_code(other["id"])
+        guest = self.viewer(self.code, other_code)
+        day = self.trip["days"][0]["id"]
+        other_item = self.make_item(other["days"][0]["id"])
+        url = self.code_url(self.id)
+        root = f"/api/trips/{self.id}"
+        item = self.make_item(day, cost_amount=9000, paid_by=None, cost_currency="KRW")
+        item_url = f"/api/items/{item['id']}"
+        self.error(guest.patch(item_url, json={"notes": "x"}), 403, "view_only")
+        self.ok(self.client.patch(url, json={"show_expenses": False}))
+        updated = self.ok(self.client.patch(url, json={"allow_edit": True}))
+        self.assertFalse(updated["show_expenses"])
+        self.assertEqual(updated["code"], self.code)
+        bundle = self.ok(guest.get(root + "/bundle"))
+        self.assertTrue(bundle["shared_edit"])
+        self.assertTrue(bundle["expenses_hidden"])
+        self.assertFalse(self.ok(guest.get(f"/api/trips/{other['id']}/bundle"))["shared_edit"])
+        self.assertIsNone(self.ok(guest.patch(item_url, json={"notes": "동행"}))["cost_amount"])
+        self.assertIsNone(self.ok(guest.get(f"/api/days/{day}/items"))[0]["cost_currency"])
+        self.error(guest.patch(item_url, json={"cost_amount": 0}), 403, "view_only")
+        self.error(guest.patch(f"/api/items/{other_item['id']}", json={"notes": "x"}), 403, "view_only")
+        for path in [url, root + "/expenses", "/api/people", "/api/expenses/1/link"]:
+            self.error(guest.post(path, json={}) if path.endswith("link") else guest.get(path), 403, "view_only")
+        self.error(guest.delete(root), 403, "view_only")
+        self.ok(guest.patch(root, json={"travel_tips": "함께 준비하기"}))
+        self.error(guest.patch(root, json={"travel_tips": "x", "name": "수정"}), 403, "view_only")
+        self.error(guest.patch(root, json={"start_date": "2027-01-01"}), 403, "view_only")
+        self.error(guest.patch(url, json={"allow_edit": True}), 403, "view_only")
+        self.ok(guest.post(f"/api/days/{day}/memos", json={"text": "메모"}), 201)
+        self.ok(guest.post(root + "/checklist", json={"text": "여권", "kind": "todo"}), 201)
+        note = self.ok(guest.post(root + "/notes", json={"kind": "other", "title": "준비"}), 201)
+        self.ok(guest.patch(f"/api/notes/{note['id']}", json={"title": "수정"}))
+        kind = next(c for c in bundle["choices"] if c["kind"] == "place_category")
+        place = self.ok(guest.post(root + "/saved-places", json={"title": "공항", "category_id": kind["id"]}), 201)
+        self.ok(guest.patch(f"/api/saved-places/{place['id']}", json={"memo": "도착"}))
+        self.assertTrue(self.ok(self.client.patch(url, json={"show_expenses": True}))["allow_edit"])
+        self.assertEqual(self.ok(guest.get(root + "/expenses"))["summary"]["total"], 9000)
+        e = self.ok(guest.post(root + "/expenses", json={"title": "택시", "amount": 90}), 201)
+        self.ok(guest.patch(f"/api/expenses/{e['id']}", json={"amount": 80}))
+        fresh = self.ok(guest.get(root + "/expenses"))["expenses"]
+        payload = {"target": item["id"], "keep": "both", "seen": {v["id"]: v["updated_at"] for v in fresh}}
+        self.ok(guest.post(f"/api/expenses/{e['id']}/link", json=payload))
+        self.ok(self.client.patch(url, json={"show_expenses": False}))
+        self.error(guest.post(f"/api/expenses/{e['id']}/link", json=payload), 403, "view_only")
+        self.error(guest.patch(f"/api/expenses/{e['id']}", json={"amount": 70}), 403, "view_only")
+        self.ok(self.client.patch(url, json={"show_expenses": True}))
+        self.ok(self.client.patch(url, json={"allow_edit": False}))
+        self.error(guest.delete(f"/api/expenses/{e['id']}"), 403, "view_only")
+        self.error(guest.patch(item_url, json={"notes": "x"}), 403, "view_only")
+        self.assertEqual(self.ok(guest.get(root + "/bundle"))["expense_summary"]["total"], 9080)
+
+    def test_rotate_preserves_options_and_revokes_writes(self):
+        other = self.make_trip()
+        url = self.code_url(other["id"])
+        data = self.ok(self.client.put(url, json={"show_expenses": False, "allow_edit": True}))
+        guest = self.viewer(data["code"])
+        items = f"/api/days/{other['days'][0]['id']}/items"
+        self.ok(guest.post(items, json={"title": "시장"}), 201)
+        rotated = self.ok(self.client.post(url + "/rotate"))
+        self.assertEqual((rotated["show_expenses"], rotated["allow_edit"]), (False, True))
+        self.assertEqual(guest.post(items, json={"title": "공항"}).status_code, 401)
+
+
 class ManageTest(ViewCodeCase):
     def test_create_read_rotate_and_turn_off(self):
         other = self.make_trip()["id"]
         url = self.code_url(other)
-        self.assertEqual(self.ok(self.client.get(url)), {"code": None, "created_at": None, "show_expenses": True})
+        self.assertEqual(self.ok(self.client.get(url)), {"code": None, "created_at": None, "show_expenses": True, "allow_edit": False})
         self.ok(self.client.delete(url), 204)  # 없어도 204
 
         made = self.ok(self.client.put(url))

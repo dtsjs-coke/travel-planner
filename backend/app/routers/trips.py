@@ -9,6 +9,7 @@ from app.auth import Access, get_access
 from app.db import get_db
 from app.deps import get_trip_or_404, require_session
 from app.errors import ApiError
+from app.trip_access import require_trip_write
 from app.models import Day, Expense, ItineraryItem, Trip, TripParticipant
 from app.schemas import (
     OutOfRangeDayRead,
@@ -104,10 +105,13 @@ def get_trip(trip_id: int, db: Session = Depends(get_db)):
     return TripDetailRead(**trip.model_dump(), days=days)
 
 
-@router.patch("/{trip_id}", response_model=TripUpdateResult)
+@viewer_router.patch("/{trip_id}", response_model=TripUpdateResult, dependencies=[Depends(require_trip_write("tips"))])
 def update_trip(trip_id: int, body: TripUpdate, db: Session = Depends(get_db)):
     trip = get_trip_or_404(db, trip_id)
     patch = body.model_dump(exclude_unset=True)
+    # 공유받은 여행에서 준비 탭의 여행 팁만 바꿀 수 있다. 여행 자체의 관리는 소유자만 한다.
+    if db.info.get("shared_trip") and set(patch) != {"travel_tips"}:
+        raise ApiError(403, "view_only", "Only travel tips can be edited")
     patch.pop("day_shift", None)
     keep_order = body.day_shift == "keep_order" and ("start_date" in patch or "end_date" in patch)
     if keep_order:
