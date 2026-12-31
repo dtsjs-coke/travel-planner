@@ -201,6 +201,11 @@ export interface Currency {
   is_archived: boolean
 }
 
+export interface ExpenseLeg {
+  from_item_id: number
+  to_item_id: number
+}
+
 export interface Expense {
   id: number
   trip_id: number
@@ -218,6 +223,7 @@ export interface Expense {
   category_id: number | null
   memo: string | null
   itinerary_item_id: number | null
+  leg?: ExpenseLeg | null
   created_at: string
   updated_at: string
 }
@@ -325,6 +331,7 @@ export interface SavedPlace {
 }
 
 export interface TripBundle {
+  shared_edit?: boolean
   version: 1
   generated_at: string
   trip: Trip

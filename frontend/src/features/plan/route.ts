@@ -1,6 +1,7 @@
 /** 하루의 경로: 이동수단과 메모가 놓이는 자리(ADR-0020). 화면을 만지지 않는다. */
+import { cut } from '../../lib/korean.ts'
 import { LEG_MODES, legInfo, type Travel } from '../../lib/travelText.ts'
-import type { ItineraryItem, LegMode, RouteMemo } from '../../types/models'
+import type { Expense, ItineraryItem, LegMode, RouteMemo, TripBundle } from '../../types/models'
 import { byPosition } from './stops.ts'
 
 export interface LegChoice {
@@ -13,6 +14,25 @@ export interface LegChoice {
 export function dayLegs(items: ItineraryItem[]) {
   const sorted = byPosition(items)
   return sorted.slice(1).map((to, i) => ({ from: sorted[i], to }))
+}
+
+/** 두 장소가 지금도 이웃이면 그 날과 두 장소 */
+export function findLeg(days: TripBundle['days'], value: string | undefined) {
+  for (const day of days) {
+    const leg = dayLegs(day.items).find(({ from, to }) => `${from.id}-${to.id}` === value)
+    if (leg) return { day, ...leg }
+  }
+  return null
+}
+
+/** 출발지와 목적지가 모두 같은 지출만 보인다. 경로가 바뀌어도 지출 자체는 남는다. */
+export function legExpenses(expenses: Expense[], from: ItineraryItem, to: ItineraryItem) {
+  return expenses.filter((e) => e.leg?.from_item_id === from.id && e.leg.to_item_id === to.id)
+}
+
+export function legExpenseTitle(from: ItineraryItem, to: ItineraryItem): string {
+  const mode = legOf(from, to).mode
+  return `${mode ? LEG_MODES[mode].label : '교통비'} · ${cut(from.title, 32)} → ${cut(to.title, 32)}`
 }
 
 /** 앞 장소에서 이 장소로 오는 길에 고른 것. 순서가 바뀌어 앞 장소가 달라졌으면 고르지 않은 것이다. */

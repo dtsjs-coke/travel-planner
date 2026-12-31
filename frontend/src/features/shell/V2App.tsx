@@ -96,8 +96,10 @@ function Gate() {
 }
 
 export default function V2App() {
+  // 같은 탭에서 초대코드로 전환해도 편집자의 지출 금액과 되돌리기 알림은 남기지 않는다.
+  const { role } = useAuth()
   return (
-    <NotifyProvider>
+    <NotifyProvider key={role}>
       <Routes>
         {PartsPage && (
           <Route path="dev/parts" element={<Suspense fallback={<Loading />}><PartsPage /></Suspense>} />

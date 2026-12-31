@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import { useViewer } from '../context/AuthContext'
+import { useAuth } from '../context/AuthContext'
 import { getMyPersonId, setMyPersonId, subscribeMyPerson } from '../lib/whoAmI'
 import type { Person } from '../types/models'
 
@@ -7,7 +7,7 @@ import type { Person } from '../types/models'
 export function useWhoAmI(people?: Person[]) {
   const stored = useSyncExternalStore(subscribeMyPerson, getMyPersonId)
   // 동행은 누구인지 묻지 않고, 기기에 남은 선택도 쓰지 않는다.
-  const viewer = useViewer()
+  const viewer = useAuth().role === 'view'
   const me = viewer ? null : (people?.find((p) => p.id === stored && !p.is_archived) ?? null)
   const personId = viewer ? null : people ? (me?.id ?? null) : stored
   return {

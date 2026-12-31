@@ -6,7 +6,7 @@ import { useEffect } from 'react'
 import { TextButton } from '../../components/ui/Button'
 import { cx } from '../../components/ui/cx'
 import { Dock } from '../../components/ui/Layout'
-import { useViewer } from '../../context/AuthContext'
+import { useAuth } from '../../context/AuthContext'
 import { useBackLayer, useLayers, useSwapLayer } from '../../hooks/useBackLayer'
 import { useIsDesktop } from '../../hooks/useIsDesktop'
 import { cut } from '../../lib/korean'
@@ -32,7 +32,7 @@ export function FindPanel() {
   const top = useLayers().at(-1)?.name
   const openReg = useOpenReg()
   const { blocked, locked } = useTripSave()
-  const viewer = useViewer()
+  const viewer = useAuth().role === 'view'
   /** 종류 단추와 목록은 지역을 정한 뒤에. 동행은 담은 곳만 보므로 늘 */
   const ready = !!find.circle || viewer
   useAutoFind(find)
@@ -51,9 +51,9 @@ export function FindPanel() {
   // 담은 곳이 없는 기타, 직접 만든 종류는 켜져 있어도 셈에 넣지 않는다.
   const on = find.kinds.filter((k) => !find.off.includes(k.id) && (isNearbyKind(k) || find.items.some((i) => i.kind.id === k.id)))
   const single = on.length === 1 && !find.savedOnly ? <Truncated find={find} kindKey={on[0].key as NearbyKey} name={on[0].name} /> : null
-  const dock = !viewer && (
+  const dock = !useAuth().isViewer && (
     <div className="shrink-0 tiny:hidden">
-      <Dock compact label="안 나온 곳 직접 등록" locked={locked} onClick={() => !blocked() && openReg()} />
+      <Dock compact label={viewer ? '담은 곳 추가' : '안 나온 곳 직접 등록'} locked={locked} onClick={() => !blocked() && openReg()} />
     </div>
   )
 
@@ -134,7 +134,7 @@ function ListToggle({ open, onClick }: { open?: boolean; onClick: () => void }) 
 function Title({ find, toggle }: { find: Find; toggle?: React.ReactNode }) {
   const { circle } = find
   const count = find.savedOnly ? find.listed.length : find.listed.filter((i) => i.spanning || inside(i, circle)).length
-  const viewer = useViewer()
+  const viewer = useAuth().role === 'view'
   const text = !circle && !viewer
     ? '먼저 지역을 골라 주세요'
     : find.busy

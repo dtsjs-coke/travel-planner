@@ -10,21 +10,21 @@ export const peopleKey = ['people'] as const
 export const settingsKey = ['settings'] as const
 
 export function usePeople() {
-  const { status, isViewer } = useAuth()
+  const { status, role } = useAuth()
   // 동행에게는 403이라 부르지 않는다. 쓰는 쪽은 묶음의 값이나 기본값을 쓴다.
-  return useQuery({ queryKey: peopleKey, queryFn: listPeople, enabled: status === 'authorized' && !isViewer })
+  return useQuery({ queryKey: peopleKey, queryFn: listPeople, enabled: status === 'authorized' && role === 'edit' })
 }
 
 export function useSettings() {
-  const { status, isViewer } = useAuth()
+  const { status, role } = useAuth()
   // 동행에게는 403이라 부르지 않는다. 쓰는 쪽은 묶음의 값이나 기본값을 쓴다.
-  return useQuery({ queryKey: settingsKey, queryFn: getSettings, enabled: status === 'authorized' && !isViewer })
+  return useQuery({ queryKey: settingsKey, queryFn: getSettings, enabled: status === 'authorized' && role === 'edit' })
 }
 
 export function useCurrencies() {
-  const { status, isViewer } = useAuth()
+  const { status, role } = useAuth()
   // 동행에게는 403이라 부르지 않는다. 쓰는 쪽은 묶음의 값이나 기본값을 쓴다.
-  return useQuery({ queryKey: ['currencies'], queryFn: listCurrencies, enabled: status === 'authorized' && !isViewer })
+  return useQuery({ queryKey: ['currencies'], queryFn: listCurrencies, enabled: status === 'authorized' && role === 'edit' })
 }
 
 /** 원래 두 사람의 이름. 아직 못 받았으면 고정 글 */

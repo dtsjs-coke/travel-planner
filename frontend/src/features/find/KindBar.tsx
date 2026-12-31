@@ -2,7 +2,7 @@
 import { Icon } from '../../components/ui/Icon'
 import { PlaceMark } from '../../components/ui/PlaceMark'
 import { cx } from '../../components/ui/cx'
-import { useViewer } from '../../context/AuthContext'
+import { useViewer, useAuth } from '../../context/AuthContext'
 import { useBackLayer } from '../../hooks/useBackLayer'
 import type { Choice, NearbyKey } from '../../types/models'
 import { useTripSave } from '../shell/tripContext'
@@ -19,6 +19,7 @@ export function KindBar({ find, scroll }: { find: Find; scroll?: boolean }) {
   const openReg = useOpenReg()
   const { blocked, locked } = useTripSave()
   const viewer = useViewer()
+  const owner = useAuth().role === 'edit'
   const anyOn = find.kinds.some((k) => !find.off.includes(k.id))
 
   const countText = (kind: Choice, n: number) => {
@@ -60,7 +61,7 @@ export function KindBar({ find, scroll }: { find: Find; scroll?: boolean }) {
           </button>
         )
       })}
-      {!viewer && (
+      {owner && (
         <button type="button" aria-disabled={locked || undefined} onClick={() => !blocked() && kindSheet.open()} className={EXTRA}>
           <Icon name="plus" size={18} />새 종류
         </button>

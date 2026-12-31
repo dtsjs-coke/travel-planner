@@ -55,11 +55,11 @@ function nextMidnight(): number {
 
 export function useFind() {
   const { bundle } = useTrip()
-  const { canEdit, isViewer } = useAuth()
+  const { canEdit, role } = useAuth()
   const [state, setState] = useTripState<FindState>('find', INITIAL)
   const { center, km, results, base, off } = state
   // 동행에게는 지역 찾기가 없다. 늘 담은 곳만 본다.
-  const savedOnly = isViewer || state.savedOnly
+  const savedOnly = role === 'view' || state.savedOnly
   const circle = useMemo<Circle | null>(() => (center ? { ...center, km } : null), [center, km])
   const kinds = useMemo(() => placeKinds(bundle.choices), [bundle.choices])
   const items = useMemo(() => allItems(bundle.saved_places, kinds, results, circle, savedOnly), [bundle.saved_places, kinds, results, circle, savedOnly])
@@ -106,7 +106,7 @@ export function useFind() {
 
   const limited = state.limitUntil > 0
   /** 지금 새로 찾을 수 있는가(연결돼 있고 오늘 횟수가 남음) */
-  const canSearch = canEdit && !limited
+  const canSearch = role === 'edit' && canEdit && !limited
 
   /** 지역을 새로 정한다. 정해지면 바로 명소를 찾는다. */
   const setArea = (label: string, point: Point) => {

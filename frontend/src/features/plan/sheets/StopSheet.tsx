@@ -69,6 +69,7 @@ function Stop({ item, dayIndex, index, travel, close }: StopProps & { close: () 
   const { remove, show, say } = useNotify()
   const { online, canEdit } = useAuth()
   const spend = useBackLayer('spend')
+  const link = useBackLayer('linkexpense')
   const fix = useBackLayer('stopfix')
   const [, setFixDraft] = useRegDraft()
   const { form, set, unsaved, busy, clash, submit, settle, reset } = useEdits({
@@ -188,13 +189,14 @@ function Stop({ item, dayIndex, index, travel, close }: StopProps & { close: () 
           </TextButton>
         </div>
       ))}
-      <div className="flex min-h-14 items-center gap-3 border-t border-line">
-        <b className="flex-1">
+      {!bundle.expenses_hidden && <div className="flex min-h-14 flex-wrap items-center gap-x-3 border-t border-line py-1">
+        <b className="w-full pt-1 text-14">
           여기서 쓴 돈
           {spent.length > 1 && spent.every((e) => e.base_amount !== null) && <small className="ml-2 font-normal text-ink-2">{baseMoney(bundle)(spent.reduce((n, e) => n + (e.base_amount ?? 0), 0))}</small>}
         </b>
         <TextButton icon="plus" locked={locked} onClick={() => !blocked() && spend.open(`item:${item.id}`)}>지출 적기</TextButton>
-      </div>
+        <TextButton icon="link" locked={locked} onClick={() => !blocked() && link.open(`item:${item.id}`)}>기존 지출 연결</TextButton>
+      </div>}
       {days.length > 1 && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-line py-2">
           <b className="shrink-0">다른 날로</b>

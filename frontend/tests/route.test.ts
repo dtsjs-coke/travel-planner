@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createListSync, stopAtGuide, visibleScrollTop, type RowBox, type SyncState } from '../src/features/plan/listSync.ts'
-import { chosenTravel, dayLegs, legOf, memoAfter, memoSlots, routeLeg } from '../src/features/plan/route.ts'
+import { chosenTravel, dayLegs, findLeg, legExpenses, legExpenseTitle, legOf, memoAfter, memoSlots, routeLeg } from '../src/features/plan/route.ts'
 import { directionsUrl, legInfo, legText } from '../src/lib/travelText.ts'
-import type { ItineraryItem, RouteMemo } from '../src/types/models.ts'
+import type { Expense, ItineraryItem, RouteMemo, TripBundle } from '../src/types/models.ts'
 
 const place = (id: number, position: number, more: Partial<ItineraryItem> = {}) =>
   ({ id, position, title: `장소${id}`, lat: 34.66 + id * 0.001, lng: 135.5, ...more }) as ItineraryItem
@@ -47,6 +47,27 @@ test('앞 장소가 바뀌면 고른 수단을 쓰지 않는다', () => {
   assert.deepEqual(legOf(a, place(4, 1, { leg_from_id: 1, leg_mode: 'rocket' as never })), { mode: null, memo: '' })
   assert.deepEqual(dayLegs([c, a, b]).map((l) => [l.from.id, l.to.id]), [[1, 2], [2, 3]])
   assert.deepEqual(dayLegs([a]), [])
+})
+
+test('이동 비용은 같은 날, 같은 방향으로 이어진 두 장소에서만 보인다', () => {
+  const a = place(1, 0)
+  const b = place(2, 1, { leg_from_id: 1, leg_mode: 'taxi' })
+  const c = place(3, 2)
+  const days = [{ items: [b, a] }, { items: [c] }] as TripBundle['days']
+  assert.equal(findLeg(days, '1-2')?.to, b)
+  assert.equal(findLeg(days, '2-1'), null)
+  assert.equal(findLeg(days, '2-3'), null)
+  assert.equal(findLeg([{ ...days[0], items: [a, { ...b, position: 3 }, c] }], '1-2'), null)
+  const leg = { from_item_id: 1, to_item_id: 2 }
+  const expenses = [{ id: 1, leg }, { id: 2, leg }, { id: 3, itinerary_item_id: 2 }, { id: 4, leg: null }] as Expense[]
+  assert.deepEqual(legExpenses(expenses, a, b).map((e) => e.id), [1, 2])
+  assert.deepEqual(legExpenses(expenses, b, a), [])
+  assert.deepEqual(legExpenses(expenses, c, b), [])
+  assert.deepEqual(legExpenses([], a, b), [])
+  assert.equal(legExpenseTitle(a, b), '택시 · 장소1 → 장소2')
+  assert.equal(legExpenseTitle(c, b), '교통비 · 장소3 → 장소2')
+  const long = '🚕'.repeat(150)
+  assert.ok(legExpenseTitle({ ...a, title: long }, { ...b, title: long }).length <= 150)
 })
 
 test('메모는 앞 장소를 따라가고, 앞 장소가 없으면 적힌 자리에 놓인다', () => {

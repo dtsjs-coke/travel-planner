@@ -1,5 +1,5 @@
 /**
- * 보기용 링크 `/trips/{id}#code=...`. 읽은 즉시 주소에서 지우고 코드는 메모리에만 든다
+ * 공유용 링크 `/trips/{id}#code=...`. 읽은 즉시 주소에서 지우고 코드는 메모리에만 든다
  * (`localStorage`, 콘솔, 방문 기록에 남기지 않는다).
  */
 export interface ViewLink {

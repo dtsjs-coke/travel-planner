@@ -146,9 +146,9 @@ export function SpendPane() {
         {bundle.participants.map((id) => (
           <PersonTag key={id} name={person.get(id)?.name ?? '모르는 사람'} />
         ))}
-        <TextButton className="ml-auto" locked={locked} onClick={() => !blocked() && people.open(String(tripId))}>
+        {!bundle.shared_edit && <TextButton className="ml-auto" locked={locked} onClick={() => !blocked() && people.open(String(tripId))}>
           사람 추가·고치기
-        </TextButton>
+        </TextButton>}
       </div>
     </>
   )

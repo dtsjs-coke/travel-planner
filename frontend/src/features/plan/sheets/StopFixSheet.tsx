@@ -60,6 +60,7 @@ function initial(item: ItineraryItem): RegDraft {
 
 function Form({ item, close }: { item: ItineraryItem; close: () => void }) {
   const { blocked, save, locked } = useTripSave()
+  const { bundle } = useTrip()
   const { show, say, clearUndo } = useNotify()
   const pick = useBackLayer('pick')
   const [stored, setStored] = useRegDraft()
@@ -151,7 +152,7 @@ function Form({ item, close }: { item: ItineraryItem; close: () => void }) {
         <Icon name={draft.lat !== null ? 'check' : 'map'} />
         <span className="min-w-0 flex-1 break-words">{draft.lat !== null ? draft.locSay || '위치를 정했어요' : '아직 없어요.'}</span>
       </div>
-      <div className="mt-2 flex gap-2">
+      {!bundle.shared_edit && <div className="mt-2 flex gap-2">
         <input
           aria-label="위치를 찾을 이름"
           className={cx(inputClass, 'min-w-0 flex-1')}
@@ -170,7 +171,7 @@ function Form({ item, close }: { item: ItineraryItem; close: () => void }) {
           {searching ? <Spinner /> : <Icon name="search" size={20} />}
           찾기
         </Button>
-      </div>
+      </div>}
       {found && (
         <ul className="divide-y divide-line">
           {found.map((p) => (

@@ -1,6 +1,7 @@
 /** `menu`, `confirm`, `edit`, `shrink`. `menu`, `confirm`, `edit`의 value는 여행 id */
 import { useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
+import { useAuth } from '../../../context/AuthContext'
 import { API_BASE_URL } from '../../../api/client'
 import { updateTrip, type TripUpdateInput } from '../../../api/trips'
 import { Button } from '../../../components/ui/Button'
@@ -36,6 +37,7 @@ export function MenuSheet({ value }: SheetViewProps) {
   const edit = useBackLayer('edit')
   const people = useBackLayer('people')
   const confirm = useBackLayer('confirm')
+  const owner = useAuth().role === 'edit'
   const viewCode = useBackLayer('viewcode')
   const leaveTo = useLeaveTo()
   const bundle = result.data
@@ -56,12 +58,16 @@ export function MenuSheet({ value }: SheetViewProps) {
     <Sheet title={trip.name} sub={range ? `${range}, ${nightsText(bundle.days.length || 1)}` : '날짜를 정하지 않았어요'}>
       <Rows className="-mx-5">
         <Row icon="tool" title="여행 도구" sub="환율, 회화, 긴급 연락처" onClick={() => tools.open(value)} />
+        {owner && <>
         <Row icon="edit" title="이름과 날짜 고치기" sub="여행지에서 쓰는 돈도 여기서 골라요" locked={locked} onClick={guard(() => edit.open(value))} />
         <Row icon="people" title="함께 가는 사람" sub={names.join(', ')} locked={locked} onClick={guard(() => people.open(value))} />
-        <Row icon="lock" title="보기용 코드" sub="함께 가는 사람이 이 여행을 볼 수 있어요" locked={locked} onClick={guard(() => viewCode.open(value))} />
+        <Row icon="lock" title="공유용 코드" sub="지출 공개와 수정 권한을 설정해요" locked={locked} onClick={guard(() => viewCode.open(value))} />
+        </>}
         <AnchorRow icon="cal" title="휴대폰 달력에 넣기" sub="일정을 달력 파일로 내보내요" href={`${API_BASE_URL}/api/trips/${tripId}/export.ics`} onClick={() => say('달력 파일을 내려받아요. 열면 휴대폰 달력에 들어가요.')} />
+        {owner && <>
         <Row icon="copy" title="복사해서 새 여행 만들기" locked={locked} onClick={guard(() => leaveTo(paths.newTrip(tripId)))} />
         <Row icon="trash" title="여행 지우기" className="text-red" locked={locked} onClick={guard(() => confirm.open(value))} />
+        </>}
       </Rows>
     </Sheet>
   )

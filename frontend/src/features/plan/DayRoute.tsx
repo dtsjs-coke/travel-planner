@@ -9,7 +9,8 @@ import { findNextPlace } from '../../lib/travelCalc'
 import { legText } from '../../lib/travelText'
 import type { ItineraryItem, TripBundle } from '../../types/models'
 import { useTrip, useTripState } from '../shell/tripContext'
-import { legOf, memoSlots, routeLeg } from './route'
+import { curOf, money } from '../spend/money'
+import { legExpenses, legOf, memoSlots, routeLeg } from './route'
 import { byPosition, subText, timeText } from './stops'
 
 type Day = TripBundle['days'][number]
@@ -57,7 +58,7 @@ interface Props {
 }
 
 export function DayRoute({ day, dayIndex, onStop, onDetail, current, mustOnly }: Props) {
-  const { days } = useTrip()
+  const { days, bundle } = useTrip()
   const viewer = useViewer()
   const leg = useBackLayer('leg')
   const memo = useBackLayer('memo')
@@ -80,7 +81,11 @@ export function DayRoute({ day, dayIndex, onStop, onDetail, current, mustOnly }:
   const legRow = (from: ItineraryItem, to: ItineraryItem) => {
     const info = routeLeg(from, to)
     const { mode, memo: note } = legOf(from, to)
-    const text = info ? legText(info) : note ? '이동 메모' : viewer ? '' : '이동수단 미정'
+    const costs = legExpenses(bundle.expenses, from, to)
+    const fare = costs.length > 1 ? `이동비 ${costs.length}건`
+      : costs.length ? money(costs[0].amount, curOf(bundle.currencies, costs[0].currency)) : ''
+    const description = info ? legText(info) : note ? '이동 메모' : viewer ? '' : '이동수단 미정'
+    const text = [description, fare].filter(Boolean).join(' · ')
     return (
       <Leg
         icon={info?.icon ?? 'route'}

@@ -238,6 +238,7 @@ export function formatWait(seconds: number): string {
 /** `code`가 있는 새 오류의 안내 문구(v2 명세 1장). */
 const CODE_MESSAGES: Record<string, (meta: ApiErrorInfo['meta']) => string> = {
   view_only: () => '보기만 할 수 있어요.',
+  expense_link_changed: () => '지출이 바뀌었어요. 목록을 다시 확인하고 연결해 주세요.',
   wrong_passcode: () => '접속코드가 맞지 않아요.',
   too_many_attempts: (m) =>
     m.retry_after

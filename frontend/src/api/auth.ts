@@ -11,7 +11,7 @@ export async function pingReady(timeoutMs: number): Promise<boolean> {
   }
 }
 
-/** `edit`은 두 사람, `view`는 보기용 코드로 들어온 사람 */
+/** `edit`은 두 사람, `view`는 공유용 코드로 들어온 사람 */
 export type Role = 'edit' | 'view'
 export interface Session {
   role: Role
@@ -29,7 +29,7 @@ export async function fetchSession(timeoutMs: number): Promise<Session | 'unauth
   }
 }
 
-/** `tripId`는 보기용 코드의 여행 */
+/** `tripId`는 공유용 코드의 여행 */
 export async function login(passcode: string, timeoutMs = 20_000): Promise<{ role: Role; tripId: number | null }> {
   const { data } = await apiClient.post('/api/auth/login', { passcode }, { timeout: timeoutMs })
   if (data?.ok !== true) throw new Error('server is not ready')

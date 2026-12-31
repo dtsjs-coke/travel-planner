@@ -33,7 +33,7 @@ export function PlaceList({ find, onSelect }: { find: Find; onSelect: (key: stri
 
   return (
     <div>
-      {!viewer && (
+      {!viewer && !bundle.shared_edit && (
       <Segmented
         label="목록에 보일 것"
         className="mx-5 mt-0.5 mb-2"

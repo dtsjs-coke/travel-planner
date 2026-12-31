@@ -77,6 +77,7 @@ function initial(saved: SavedPlace | undefined, categoryId: number): RegDraft {
 
 function Form({ saved, close }: { saved?: SavedPlace; close: () => void }) {
   const { tripId, bundle, me } = useTrip()
+  const shared = bundle.shared_edit
   const { blocked, save, locked } = useTripSave()
   const { show, say, remove, clearUndo } = useNotify()
   const cands = useBackLayer('cands')
@@ -197,6 +198,7 @@ function Form({ saved, close }: { saved?: SavedPlace; close: () => void }) {
     if (draft.reading) return say('링크를 읽고 있어요. 잠시 뒤에 다시 눌러 주세요.')
     const title = typed
     if (!title) return setError('이름을 적어 주세요.')
+    if (shared && isLink) return setError('이름을 적고 링크는 아래 링크 칸에 넣어 주세요.')
     if (isLink) return setError('이름 칸에 링크가 있어요. "링크에서 위치 찾기"를 눌러 주세요.')
     if ([...title].length > 150) return setError('이름은 150자까지 적을 수 있어요.')
     const url = draft.url.trim() || null
@@ -292,7 +294,7 @@ function Form({ saved, close }: { saved?: SavedPlace; close: () => void }) {
   return (
     <Sheet
       title={editing ? '담은 곳 고치기' : '직접 등록'}
-      sub={saved ? undefined : '이름으로 찾거나, 웹에서 찾은 주소를 붙여 넣어요.'}
+      sub={saved ? undefined : shared ? '장소 이름을 적고 필요하면 지도에서 위치를 찍어 주세요.' : '이름으로 찾거나, 웹에서 찾은 주소를 붙여 넣어요.'}
       onSubmit={() => void submit()}
       unsaved={unsaved}
       footer={
@@ -306,23 +308,23 @@ function Form({ saved, close }: { saved?: SavedPlace; close: () => void }) {
           담은 곳에서 지워진 장소예요. 적은 내용으로 새로 담을 수 있어요.
         </p>
       )}
-      <label className={saved ? 'mb-1.5 block text-14 font-bold' : 'sr-only'} htmlFor="reg-name">{saved ? '이름' : '이름이나 링크'}</label>
+      <label className={saved ? 'mb-1.5 block text-14 font-bold' : 'sr-only'} htmlFor="reg-name">{saved || shared ? '이름' : '이름이나 링크'}</label>
       <input
         id="reg-name"
         className={inputClass}
         maxLength={saved ? 150 : 2000}
         value={draft.name}
-        placeholder={saved ? '장소 이름' : '장소 이름 또는 링크 붙여넣기'}
+        placeholder={saved || shared ? '장소 이름' : '장소 이름 또는 링크 붙여넣기'}
         autoComplete="off"
         enterKeyHint={saved ? 'done' : 'search'}
-        onPaste={onPaste}
-        onKeyDown={onEnter}
+        onPaste={shared ? undefined : onPaste}
+        onKeyDown={shared ? undefined : onEnter}
         onChange={(e) => {
           update({ name: e.target.value })
           setError('')
         }}
       />
-      {!saved && typed && !draft.reading && (isLink || (typed !== draft.settled.trim() && !searched)) && (
+      {!shared && !saved && typed && !draft.reading && (isLink || (typed !== draft.settled.trim() && !searched)) && (
         <button type="button" onClick={() => void lookup()} className={cx(rowClass, 'font-bold')}>
           {searching ? <Spinner /> : <Icon name={isLink ? 'link' : 'search'} size={22} />}
           {isLink ? '링크에서 위치 찾기' : `"${cut(typed, 20)}" 찾기`}
@@ -361,9 +363,9 @@ function Form({ saved, close }: { saved?: SavedPlace; close: () => void }) {
             {k.name}
           </Chip>
         ))}
-        <button type="button" onClick={() => !blocked() && kindSheet.open('reg')} className="flex min-h-11 items-center gap-2 rounded-ctl border-[1.5px] border-dashed border-field px-2.5 text-14 font-bold">
+        {!shared && <button type="button" onClick={() => !blocked() && kindSheet.open('reg')} className="flex min-h-11 items-center gap-2 rounded-ctl border-[1.5px] border-dashed border-field px-2.5 text-14 font-bold">
           <Icon name="plus" size={18} />새 종류
-        </button>
+        </button>}
       </div>
 
       <p className="mt-4 mb-1.5 text-14 font-bold">위치</p>
@@ -375,7 +377,7 @@ function Form({ saved, close }: { saved?: SavedPlace; close: () => void }) {
 
       <label className="mt-4 mb-1.5 block text-14 font-bold" htmlFor="reg-memo">메모</label>
       <textarea id="reg-memo" className={inputClass} rows={2} maxLength={2000} value={draft.memo} placeholder="예: 조식 포함, 역에서 5분" onChange={(e) => update({ memo: e.target.value })} />
-      {(draft.url || saved) && (
+      {(draft.url || saved || shared) && (
         <>
           <label className="mt-4 mb-1.5 block text-14 font-bold" htmlFor="reg-url">링크</label>
           <input id="reg-url" className={inputClass} inputMode="url" maxLength={2000} value={draft.url} placeholder="주소 붙여넣기" onChange={(e) => update({ url: e.target.value })} />

@@ -1,4 +1,4 @@
-/** `viewcode`(value 여행 id): 함께 가는 사람에게 줄 보기용 코드와 링크. */
+/** `viewcode`(value 여행 id): 함께 가는 사람에게 줄 공유용 코드와 링크. */
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { createViewCode, deleteViewCode, getViewCode, rotateViewCode, updateViewCode, type ViewCode } from '../../../api/viewCode'
@@ -12,7 +12,7 @@ import { useSave } from '../../../hooks/useSave'
 import type { SheetViewProps } from '../../shell/sheets'
 import { useSheetTrip } from './common'
 
-const seen = (expenses: boolean) => `이 여행의 일정, 지도, 준비${expenses ? ', 지출' : ''}과 예약번호가 보여요. 고칠 수는 없어요.`.replace('준비과', '준비와')
+const seen = '코드나 링크를 받은 사람은 이 여행의 일정, 지도, 준비, 담은 곳과 예약번호를 볼 수 있어요.'
 const OTHERS = '지금 보고 있는 사람도 더는 볼 수 없어요.'
 /** "k7m2-p9xd"처럼 끊어 보인다 */
 const dashed = (code: string) => code.replace(/(.{4})(?=.)/g, '$1-')
@@ -32,6 +32,8 @@ export function ViewCodeSheet({ value }: SheetViewProps) {
   const code = query.data?.code
   /** 코드를 만들기 전에 고른 것 */
   const [picked, setPicked] = useState(true)
+  const [pickedEdit, setPickedEdit] = useState(false)
+  const editable = code ? query.data?.allow_edit === true : pickedEdit
   const expenses = code ? (query.data?.show_expenses ?? true) : picked
   const url = `${window.location.origin}/trips/${tripId}#code=${code}`
 
@@ -44,14 +46,21 @@ export function ViewCodeSheet({ value }: SheetViewProps) {
     if (done.ok) queryClient.setQueryData(key, done.value)
   }
 
-  const showExpenses = (
-    <div className="-mx-5 mt-3 border-y border-line">
+  const options = (
+    <div className="-mx-5 mt-3 divide-y divide-line border-y border-line">
       <SwitchRow
-        title="지출도 보여 주기"
+        title="지출 공개"
         sub={expenses ? '쓴 돈과 정산이 함께 보여요' : '지출 탭과 쓴 돈이 보이지 않아요'}
         checked={expenses}
-        locked={locked}
-        onChange={(on) => (code ? void run(() => updateViewCode(tripId, on)) : setPicked(on))}
+        locked={locked || busy}
+        onChange={(on) => (code ? void run(() => updateViewCode(tripId, { show_expenses: on })) : setPicked(on))}
+      />
+      <SwitchRow
+        title="수정 허용"
+        sub={editable ? `일정, 준비, 담은 곳${expenses ? ', 지출' : ''}을 추가·수정·삭제할 수 있어요` : '보기만 할 수 있어요'}
+        checked={editable}
+        locked={locked || busy}
+        onChange={(on) => (code ? void run(() => updateViewCode(tripId, { allow_edit: on })) : setPickedEdit(on))}
       />
     </div>
   )
@@ -77,7 +86,7 @@ export function ViewCodeSheet({ value }: SheetViewProps) {
 
   return (
     <>
-      <Sheet title="보기용 코드" sub={result.data?.trip.name}>
+      <Sheet title="공유용 코드" sub={result.data?.trip.name}>
         {!canEdit ? (
           <p>인터넷이 연결되면 볼 수 있어요.</p>
         ) : query.isError ? (
@@ -89,10 +98,10 @@ export function ViewCodeSheet({ value }: SheetViewProps) {
           <Loading />
         ) : !code ? (
           <>
-            <p className="break-keep">코드를 받은 사람은 {seen(expenses)}</p>
-            {showExpenses}
-            <Button variant="primary" wide className="mt-4" data-autofocus busy={busy} locked={locked} onClick={() => void run(() => createViewCode(tripId, picked))}>
-              보기용 코드 만들기
+            <p className="break-keep">{seen}</p>
+            {options}
+            <Button variant="primary" wide className="mt-4" data-autofocus busy={busy} locked={locked} onClick={() => void run(() => createViewCode(tripId, picked, pickedEdit))}>
+              공유용 코드 만들기
             </Button>
           </>
         ) : (
@@ -102,8 +111,8 @@ export function ViewCodeSheet({ value }: SheetViewProps) {
               <Button variant="primary" wide icon="link" data-autofocus onClick={() => void share()}>링크 보내기</Button>
               <Button wide icon="copy" onClick={() => void copy(dashed(code), '코드를 복사했어요.')}>코드 복사</Button>
             </div>
-            <p className="mt-3 text-14 break-keep text-ink-2">{seen(expenses)}</p>
-            {showExpenses}
+            <p className="mt-3 text-14 break-keep text-ink-2">{seen} 설정을 바꾸면 기존 링크에도 적용돼요.</p>
+            {options}
             <div className="flex flex-wrap justify-between gap-x-4 pt-1">
               <TextButton locked={locked} onClick={() => setAsk('rotate')}>새 코드로 바꾸기</TextButton>
               <TextButton danger locked={locked} onClick={() => setAsk('off')}>코드 끄기</TextButton>
@@ -118,7 +127,7 @@ export function ViewCodeSheet({ value }: SheetViewProps) {
       )}
       {ask === 'off' && (
         <ConfirmSheet
-          title="보기용 코드를 끌까요?"
+          title="공유용 코드를 끌까요?"
           confirmLabel="끄기"
           busy={busy}
           locked={locked}

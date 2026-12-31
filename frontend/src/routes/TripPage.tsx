@@ -23,7 +23,8 @@ import { TripMap } from '../features/shell/TripMap'
 import { TripHeader, TripTabs } from '../features/shell/TripPageLayout'
 import { useAskWho } from '../features/shell/useAskWho'
 import { SpendPane } from '../features/spend/SpendPane'
-import { useAuth } from '../context/AuthContext'
+import { SharedTripEditor, useAuth } from '../context/AuthContext'
+import { NotifyProvider } from '../features/shell/NotifyProvider'
 import { useLayers, useTripTabLayer } from '../hooks/useBackLayer'
 import { useIsDesktop } from '../hooks/useIsDesktop'
 import { useTripBundle, type CopyAwareResult } from '../hooks/useTripBundle'
@@ -39,7 +40,18 @@ export default function TripPage() {
 
 function Loader({ tripId }: { tripId: number }) {
   const result = useTripBundle(tripId)
-  return <CopyGate result={result}>{(bundle) => <Screen bundle={bundle} result={result} />}</CopyGate>
+  const auth = useAuth()
+  return (
+    <CopyGate result={result}>
+      {(bundle) => auth.role === 'view' && result.source === 'server' && bundle.shared_edit ? (
+        <SharedTripEditor>
+          <NotifyProvider key={String(bundle.expenses_hidden)}>
+            <Screen bundle={bundle} result={{ ...result, readOnly: !auth.online || auth.status !== 'authorized' }} />
+          </NotifyProvider>
+        </SharedTripEditor>
+      ) : <Screen bundle={bundle} result={result} />}
+    </CopyGate>
+  )
 }
 
 function initialCenter(bundle: TripBundle) {

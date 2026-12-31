@@ -1,5 +1,5 @@
 import { apiClient } from './client'
-import type { Expense, ExpenseList } from '../types/models'
+import type { Expense, ExpenseLeg, ExpenseList } from '../types/models'
 
 export interface ExpenseInput {
   title: string
@@ -19,9 +19,22 @@ export interface ExpenseInput {
   category_id?: number | null
   memo?: string | null
   itinerary_item_id?: number | null
+  leg?: ExpenseLeg
 }
 
-export type ExpensePatch = Partial<Omit<ExpenseInput, 'client_id'>>
+export type ExpensePatch = Partial<Omit<ExpenseInput, 'client_id' | 'leg'>>
+
+export interface ExpenseLink {
+  target: number | ExpenseLeg | null
+  seen: Record<number, string>
+  keep: 'incoming' | 'existing' | 'both'
+  duplicate_id?: number
+}
+
+export async function linkExpense(expenseId: number, input: ExpenseLink): Promise<Expense> {
+  const { data } = await apiClient.post<Expense>(`/api/expenses/${expenseId}/link`, input)
+  return data
+}
 
 /** 합계는 화면에서 다시 계산하지 말고 여기의 `summary`를 쓴다. */
 export async function listExpenses(tripId: number): Promise<ExpenseList> {

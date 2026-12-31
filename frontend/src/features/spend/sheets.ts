@@ -2,5 +2,6 @@
 import type { SheetMap } from '../shell/sheets'
 import { ChoicesSheet } from './ChoicesSheet'
 import { SpendSheet } from './SpendSheet'
+import { LinkExpenseSheet } from './LinkExpenseSheet'
 
-export const spendSheets: SheetMap = { spend: SpendSheet, choices: ChoicesSheet }
+export const spendSheets: SheetMap = { spend: SpendSheet, choices: ChoicesSheet, linkexpense: LinkExpenseSheet }

@@ -2,6 +2,7 @@
 import { addDays, monthDay, weekday } from '../../lib/dates'
 import { localDate } from '../../lib/travelCalc'
 import type { Choice, Expense, ItineraryItem, TripBundle } from '../../types/models'
+import { legExpenseTitle, type findLeg } from '../plan/route'
 import { read } from './money'
 
 export interface Draft {
@@ -83,7 +84,7 @@ export function allItems(bundle: TripBundle) {
   return bundle.days.flatMap((day) => day.items.map((item) => ({ item, date: day.date })))
 }
 
-export function newDraft(bundle: TripBundle, me: number | null, itemId: number | null): Draft {
+export function newDraft(bundle: TripBundle, me: number | null, itemId: number | null, leg: ReturnType<typeof findLeg> = null): Draft {
   const today = localDate()
   const found = itemId === null ? undefined : allItems(bundle).find((x) => x.item.id === itemId)
   const end = bundle.trip.end_date
@@ -93,10 +94,10 @@ export function newDraft(bundle: TripBundle, me: number | null, itemId: number |
   const methods = bundle.choices.filter((c) => c.kind === 'payment_method' && !c.is_archived)
   const lastMethod = Number(read(methodKey))
   const people = [...bundle.participants]
-  const category = found ? itemCategory(bundle.choices, found.item) : null
+  const category = leg ? categoryByKey(bundle.choices, 'transport') : found ? itemCategory(bundle.choices, found.item) : null
   return {
     amount: '',
-    title: found?.item.title ?? '',
+    title: leg ? legExpenseTitle(leg.from, leg.to) : found?.item.title ?? '',
     currency: (last && live.includes(last) ? last : null) ?? bundle.trip.local_currency ?? bundle.trip.currency,
     rateText: null,
     base: '',
@@ -104,9 +105,9 @@ export function newDraft(bundle: TripBundle, me: number | null, itemId: number |
     split: people,
     method: (methods.find((c) => c.id === lastMethod) ?? methods.find((c) => c.key === 'credit_card') ?? methods[0])?.id ?? null,
     category,
-    autoCategory: category === null,
+    autoCategory: !leg && category === null,
     // 지난 날의 장소에서 열면 그날
-    date: found && found.date <= today ? found.date : fallbackDate,
+    date: leg?.day.date ?? (found && found.date <= today ? found.date : fallbackDate),
     item: found?.item.id ?? null,
     memo: '',
   }

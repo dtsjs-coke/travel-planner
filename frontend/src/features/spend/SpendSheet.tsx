@@ -10,7 +10,7 @@ import { cx } from '../../components/ui/cx'
 import { Icon } from '../../components/ui/Icon'
 import { inputClass } from '../../components/ui/inputClass'
 import { Sheet } from '../../components/ui/Sheet'
-import { useBackLayer } from '../../hooks/useBackLayer'
+import { useBackLayer, useSwapLayer } from '../../hooks/useBackLayer'
 import { useNotify } from '../../hooks/useNotify'
 import { addDays } from '../../lib/dates'
 import { cut, josa, ro } from '../../lib/korean'
@@ -18,6 +18,7 @@ import { iconName } from '../../lib/marks'
 import { findNextPlace, localDate, parseAmount, previewBaseAmount } from '../../lib/travelCalc'
 import { CURRENCIES, crossRate, fetchRates } from '../../lib/tools/exchangeRates'
 import type { Choice, Expense } from '../../types/models'
+import { findLeg } from '../plan/route'
 import { GONE, orGone } from '../prep/edits'
 import type { SheetViewProps } from '../shell/sheets'
 import { useTripOptional, useTripSave } from '../shell/tripContext'
@@ -47,6 +48,14 @@ function Entry({ value, close }: SheetViewProps) {
   const id = value && /^\d+$/.test(value) ? Number(value) : null
   // 처음 한 번만 찾는다. 지운 뒤 묶음이 바뀌어도 시트가 갈아 끼워지지 않게 한다.
   const [original] = useState(() => (id === null ? null : (bundle.expenses.find((e) => e.id === id) ?? null)))
+  const [route] = useState(() => value?.startsWith('leg:') ? findLeg(bundle.days, value.slice(4)) : null)
+  if (value?.startsWith('leg:') && !route) {
+    return (
+      <Sheet title="이동 비용 추가">
+        <p className="text-ink-2">장소가 지워졌거나 순서가 바뀌었어요. 경로를 다시 골라 주세요.</p>
+      </Sheet>
+    )
+  }
   if (id !== null && !original) {
     return (
       <Sheet title="지출 고치기">
@@ -55,10 +64,17 @@ function Entry({ value, close }: SheetViewProps) {
     )
   }
   const itemId = Number(/^item[:-](\d+)$/.exec(value ?? '')?.[1]) || null
-  return <Form original={original} itemId={itemId} close={close} />
+  return <Form original={original} itemId={itemId} route={route} close={close} />
 }
 
-function Form({ original: opened, itemId, close }: { original: Expense | null; itemId: number | null; close: () => void }) {
+interface FormProps {
+  original: Expense | null
+  itemId: number | null
+  route: ReturnType<typeof findLeg>
+  close: () => void
+}
+
+function Form({ original: opened, itemId, route, close }: FormProps) {
   /** 고치는 동안 남이 지웠다. 적은 내용은 새 지출로 올릴 수 있다. */
   const [gone, setGone] = useState(false)
   const original = gone ? null : opened
@@ -66,8 +82,10 @@ function Form({ original: opened, itemId, close }: { original: Expense | null; i
   const { blocked, save, locked } = useTripSave()
   const { say, show, remove } = useNotify()
   const choicesSheet = useBackLayer('choices')
+  const swap = useSwapLayer()
 
-  const [start] = useState<Draft>(() => (original ? editDraft(original) : newDraft(bundle, me.personId, itemId)))
+  const leg = route ? { from_item_id: route.from.id, to_item_id: route.to.id } : opened?.leg
+  const [start] = useState<Draft>(() => (original ? editDraft(original) : newDraft(bundle, me.personId, itemId, route)))
   const [draft, setDraft] = useState(start)
   const set = (patch: Partial<Draft>) => {
     setError(null)
@@ -318,7 +336,7 @@ function Form({ original: opened, itemId, close }: { original: Expense | null; i
       payment_method_id: method?.id ?? null,
       category_id: category?.id ?? null,
       memo: draft.memo.trim() || null,
-      itinerary_item_id: draft.item,
+      ...(leg ? { leg } : { itinerary_item_id: draft.item }),
     }
   }
 
@@ -432,7 +450,7 @@ function Form({ original: opened, itemId, close }: { original: Expense | null; i
             </Chip>
           ),
         )}
-        <AddChip pressed={adding === to} onClick={() => toggleAdding(to)} />
+        {!bundle.shared_edit && <AddChip pressed={adding === to} onClick={() => toggleAdding(to)} />}
       </Chips>
       {adding === to && <AddRow label="이름" value={text} onChange={(v) => { setText(v); setRevive(null) }} onAdd={() => addPerson(to)} busy={addBusy} />}
       {revive?.to === to && (
@@ -462,13 +480,14 @@ function Form({ original: opened, itemId, close }: { original: Expense | null; i
 
   return (
     <Sheet
-      title={original ? '지출 고치기' : '지출 적기'}
+      title={leg ? (original ? '이동 비용 수정' : '이동 비용 추가') : original ? '지출 고치기' : '지출 적기'}
+      sub={leg ? '저장하면 지출과 정산에 반영돼요.' : undefined}
       unsaved={unsaved}
       initialFocus={original ? curRef : amountRef}
       onSubmit={() => void submit(false)}
       footer={
         <>
-          {!original && !gone && (
+          {!leg && !original && !gone && (
             <Button locked={locked} disabled={busy} onClick={() => void submit(true)}>
               저장하고 하나 더
             </Button>
@@ -530,9 +549,9 @@ function Form({ original: opened, itemId, close }: { original: Expense | null; i
                 {c.name}
               </Chip>
             ))}
-            <AddChip pressed={adding === 'cur'} onClick={() => toggleAdding('cur')}>
+            {!bundle.shared_edit && <AddChip pressed={adding === 'cur'} onClick={() => toggleAdding('cur')}>
               다른 돈
-            </AddChip>
+            </AddChip>}
           </Chips>
           {adding === 'cur' && (
             <div className="mt-3">
@@ -587,7 +606,7 @@ function Form({ original: opened, itemId, close }: { original: Expense | null; i
         {...invalid('title')}
       />
       {errorLine('title')}
-      {!original && !draft.title && (
+      {!leg && !original && !draft.title && (
         <div className="mt-2">
           <ChipRow scroll label="자주 쓰는 내용">
             {quick.map((q) => (
@@ -626,10 +645,10 @@ function Form({ original: opened, itemId, close }: { original: Expense | null; i
                   {c.name}
                 </Chip>
               ))}
-              <AddChip pressed={adding === 'method'} onClick={() => toggleAdding('method')} />
+              {!bundle.shared_edit && <AddChip pressed={adding === 'method'} onClick={() => toggleAdding('method')} />}
             </Chips>
             {adding === 'method' && <AddRow label="예: 여행 카드" value={text} onChange={setText} onAdd={() => void addChoice('payment_method')} busy={addBusy} />}
-            {methods.some((c) => c.key === null && !c.is_archived) && (
+            {!bundle.shared_edit && methods.some((c) => c.key === null && !c.is_archived) && (
               <TextButton className="mt-1" onClick={() => choicesSheet.open('method')}>
                 추가한 수단 고치기
               </TextButton>
@@ -661,9 +680,11 @@ function Form({ original: opened, itemId, close }: { original: Expense | null; i
           <Say name="date" open={open === 'date'} onClick={() => toggle('date')}>
             {dateLabel(draft.date)}
           </Say>
-          <Say name="item" open={open === 'item'} ghost={!linked} onClick={() => toggle('item')}>
-            {linked ? cut(linked.title, 9) : '장소'}
-          </Say>
+          {!leg && !original && (
+            <Say name="item" open={open === 'item'} ghost={!linked} onClick={() => toggle('item')}>
+              {linked ? cut(linked.title, 9) : '장소'}
+            </Say>
+          )}
           <Say name="memo" open={open === 'memo'} ghost={!draft.memo} onClick={() => toggle('memo')}>
             {draft.memo ? '메모 있음' : '메모'}
           </Say>
@@ -677,10 +698,10 @@ function Form({ original: opened, itemId, close }: { original: Expense | null; i
                   {c.name}
                 </Chip>
               ))}
-              <AddChip pressed={adding === 'cat'} onClick={() => toggleAdding('cat')} />
+              {!bundle.shared_edit && <AddChip pressed={adding === 'cat'} onClick={() => toggleAdding('cat')} />}
             </Chips>
             {adding === 'cat' && <AddRow label="예: 유심" value={text} onChange={setText} onAdd={() => void addChoice('expense_category')} busy={addBusy} />}
-            {categories.some((c) => c.key === null && !c.is_archived) && (
+            {!bundle.shared_edit && categories.some((c) => c.key === null && !c.is_archived) && (
               <TextButton className="mt-1" onClick={() => choicesSheet.open('cat')}>
                 추가한 종류 고치기
               </TextButton>
@@ -721,7 +742,14 @@ function Form({ original: opened, itemId, close }: { original: Expense | null; i
         )}
       </div>
       {original && (
-        <div className="mt-2 border-t border-line pt-2">
+        <div className="mt-2 flex flex-col items-start border-t border-line pt-2">
+          <TextButton icon="link" locked={locked} disabled={busy} onClick={() => {
+            if (blocked()) return
+            if (unsaved) return say('먼저 고친 내용을 저장한 뒤 연결해 주세요.')
+            swap('linkexpense', `expense:${original.id}`)
+          }}>
+            {leg ? '이동 구간 연결 변경' : linked ? `일정 연결 변경 · ${cut(linked.title, 12)}` : '기존 일정 연결'}
+          </TextButton>
           <TextButton danger icon="trash" locked={locked} onClick={() => void erase()}>
             이 지출 지우기
           </TextButton>

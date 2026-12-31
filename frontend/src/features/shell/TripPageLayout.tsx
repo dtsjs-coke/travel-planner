@@ -3,7 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { IconButton } from '../../components/ui/Button'
 import { cx } from '../../components/ui/cx'
 import { Icon } from '../../components/ui/Icon'
-import { useViewer } from '../../context/AuthContext'
+import { useAuth, useViewer } from '../../context/AuthContext'
 import { useBackLayer, useLayers } from '../../hooks/useBackLayer'
 import { rangeText } from '../../lib/dates'
 import type { IconName } from '../../lib/marks'
@@ -32,6 +32,7 @@ export function TripHeader() {
         <h1 ref={title} tabIndex={-1} className="line-clamp-2 text-18 font-bold outline-none!">{bundle.trip.name}</h1>
         <p className="text-13 text-ink-2">{rangeText(bundle.trip.start_date, bundle.trip.end_date)}</p>
         {viewer && <p className="text-13 font-bold">보기만 할 수 있어요</p>}
+        {bundle.shared_edit && !viewer && <p className="text-13 font-bold">공유받은 여행 · 수정 가능</p>}
       </div>
       <IconButton icon="more" label="여행 더보기" onClick={() => menu.open(String(tripId))} />
     </header>
@@ -41,7 +42,7 @@ export function TripHeader() {
 /** 아래 탭(PC는 머리 오른쪽) */
 export function TripTabs({ unseen }: { unseen: number }) {
   const { tab, setTab, bundle } = useTrip()
-  const viewer = useViewer()
+  const viewer = useAuth().role === 'view'
   const items: { value: TripTab; icon: IconName; label: string; on: boolean }[] = [
     { value: 'plan', icon: 'route', label: '일정', on: tab === 'plan' },
     { value: 'find', icon: 'map', label: viewer ? '담은 곳' : '주변 찾기', on: tab === 'find' },

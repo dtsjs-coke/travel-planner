@@ -72,6 +72,7 @@ export function useSave({ readOnly }: {
         void refetch().then(() => (unsure = false), () => {})
       } else {
         const info = toApiError(err)
+        if (info.status === 403) void queryClient.invalidateQueries({ queryKey: tripListKey })
         // 401은 로그인 화면이 덮는다. 다시 들어온 뒤에 남아 있어도 맞는 말만 적는다.
         say(info.status === 401 ? FAILED : messageForError(info, FAILED))
       }

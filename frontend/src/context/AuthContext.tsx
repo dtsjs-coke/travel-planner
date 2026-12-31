@@ -20,7 +20,7 @@ interface AuthContextValue {
   expired: boolean
   /** 브라우저의 인터넷 연결 여부 */
   online: boolean
-  /** 두 사람(`edit`)인지 보기용 코드로 들어온 사람(`view`)인지. 기기에도 적어 오프라인에서도 안다 */
+  /** 두 사람(`edit`)인지 공유용 코드로 들어온 사람(`view`)인지. 기기에도 적어 오프라인에서도 안다 */
   role: Role
   isViewer: boolean
   /** 두 사람이고 로그인됐고 서버가 깨어 있고 온라인일 때만 true */
@@ -32,7 +32,7 @@ interface AuthContextValue {
   logout: () => Promise<void>
   /** "다시 시도" 버튼용 */
   retry: () => void
-  /** 보기용 링크로 들어가려고 기다리는 중 */
+  /** 공유용 링크로 들어가려고 기다리는 중 */
   linkPending: boolean
   /** 링크의 코드로 들어가지 못했을 때 보일 말 */
   linkError: string | null
@@ -374,6 +374,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
+}
+
+/** 서버에서 허용한 여행 화면 안에서만 편집을 연다. 계정 역할은 공유 사용자로 유지한다. */
+export function SharedTripEditor({ children }: { children: ReactNode }) {
+  const auth = useAuth()
+  return (
+    <AuthContext value={{ ...auth, isViewer: false, canEdit: auth.status === 'authorized' && auth.online }}>
+      {children}
+    </AuthContext>
+  )
 }
 
 /** 공용 부품이 동행에게 고치는 단추를 숨길 때 쓴다 */

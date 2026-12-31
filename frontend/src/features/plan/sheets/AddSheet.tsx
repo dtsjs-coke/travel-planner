@@ -57,7 +57,7 @@ export function AddSheet({ value, close }: SheetViewProps) {
   const create = (input: ItemCreateInput) => void add(input.title, () => createItem(day.id, input))
 
   const search = async () => {
-    if (!typed || blocked()) return
+    if (!typed || blocked() || bundle.shared_edit) return
     setBusy(true)
     try {
       setFound({ query: typed, places: (await searchPlaces(typed)).slice(0, 7) })
@@ -123,12 +123,12 @@ export function AddSheet({ value, close }: SheetViewProps) {
                 />
               ))}
           {searched && !found.places.length && <p className="px-5 py-3 text-14 text-ink-2">찾은 곳이 없어요. 다른 이름으로 찾거나 이름만 넣어 주세요.</p>}
-          {typed && !searched && !busy && <Row icon="search" title={`"${typed}" 찾기`} onClick={() => void search()} />}
+          {!bundle.shared_edit && typed && !searched && !busy && <Row icon="search" title={`"${typed}" 찾기`} onClick={() => void search()} />}
           {busy && !searched && <Loading text="찾고 있어요" />}
           {typed && !saved.some((p) => norm(p.title) === norm(typed)) && (
             <Row title={`"${typed}" 이름만 넣기`} sub="위치는 나중에 정해도 돼요" end={plus} disabled={busy} onClick={() => create({ source: 'manual', title: typed })} />
           )}
-          <Row icon="map" title="주변 명소에서 고르기" sub="지도에서 가까운 곳을 찾아요" onClick={() => swap('tab', 'find')} />
+          <Row icon="map" title={bundle.shared_edit ? '담은 곳에서 고르기' : '주변 명소에서 고르기'} sub={bundle.shared_edit ? undefined : '지도에서 가까운 곳을 찾아요'} onClick={() => swap('tab', 'find')} />
         </Rows>
       </div>
     </Sheet>

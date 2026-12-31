@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { AdvancedMarker, Circle, Polygon } from '@vis.gl/react-google-maps'
 import { Button } from '../../components/ui/Button'
 import { Icon } from '../../components/ui/Icon'
-import { useViewer } from '../../context/AuthContext'
+import { useAuth } from '../../context/AuthContext'
 import { useBackLayer } from '../../hooks/useBackLayer'
 import { useIsDesktop } from '../../hooks/useIsDesktop'
 import { project } from '../plan/mapMath'
@@ -32,7 +32,7 @@ export function FindLayer() {
   const [drag, setDrag] = useState<Point | null>(null)
   const zoom = useZoom()
   const press = useRef<((own: string) => void) | null>(null)
-  const viewer = useViewer()
+  const viewer = useAuth().role === 'view'
   const { circle, fit } = find
   const area = useMemo(() => (circle && drag ? { ...drag, km: circle.km } : circle), [circle, drag])
 
@@ -146,7 +146,7 @@ export function FindOverlay() {
     } else void find.search(circle)
   }
 
-  const viewer = useViewer()
+  const viewer = useAuth().role === 'view'
   return (
     <>
       {!desktop && !viewer && (

@@ -12,7 +12,7 @@ export const SHEET_TITLES = {
   persongone: '목록에서 지울까요?',
   same: '예전에 함께 간 사람인가요?',
   ai: '어떤 여행이 좋아요?',
-  viewcode: '보기용 코드',
+  viewcode: '공유용 코드',
   // 7.2 일정과 장소 (1-나)
   stop: '장소',
   stopedit: '장소 수정',
@@ -37,6 +37,7 @@ export const SHEET_TITLES = {
   task: '담당과 기한',
   // 7.5 지출 (1-마)
   spend: '지출 적기',
+  linkexpense: '기존 지출 연결',
   choices: '고르는 목록 고치기',
   // 7.6 여행 도구 (2단계)
   tools: '여행 도구',
