@@ -10,7 +10,7 @@ const isSheet = (name: string): name is SheetName => Object.hasOwn(SHEET_TITLES,
 
 /** 동행은 일정의 상세 보기만 연다. 편집·추가용 시트는 방문 기록에 남아 있어도 열지 않는다. */
 const VIEW_SHEETS: ReadonlySet<SheetName> = new Set(['settings', 'menu', 'stop', 'memo', 'leg', 'tools', 'fx', 'unit', 'talk', 'sos', 'weather'])
-const SHARED_SHEETS: ReadonlySet<SheetName> = new Set(['stopedit', 'stopfix', 'add', 'putday', 'legedit', 'memoedit', 'reg', 'note', 'tips', 'task'])
+const SHARED_SHEETS: ReadonlySet<SheetName> = new Set(['archive', 'stopedit', 'stopfix', 'add', 'putday', 'legedit', 'memoedit', 'reg', 'note', 'tips', 'task'])
 
 function Entry({ name, value }: { name: SheetName; value?: string }) {
   const { close } = useBackLayer(name)

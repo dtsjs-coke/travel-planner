@@ -127,6 +127,23 @@ class EveryRouteTest(ViewCodeCase):
 
 
 class SharedEditTest(ViewCodeCase):
+    def test_archive_is_for_editors_and_respects_expense_visibility(self):
+        day = self.trip["days"][0]["id"]
+        stop = self.make_item(day, notes="메모", cost_amount=9000, cost_currency="KRW")
+        guest = self.viewer()
+        url = f"/api/days/{day}/archive"
+        body = {"item_ids": [stop["id"]]}
+        bundle = f"/api/trips/{self.id}/bundle"
+        self.error(guest.post(url, json=body), 403, "view_only")
+        self.ok(self.client.patch(self.code_url(self.id), json={"allow_edit": True, "show_expenses": False}))
+        self.ok(guest.post(url, json=body), 204)
+        saved = self.ok(guest.get(bundle))["days"][0]["archived_items"][0]
+        self.assertEqual(saved["notes"], "메모")
+        self.assertIsNone(saved["cost_amount"])
+        self.ok(self.client.patch(self.code_url(self.id), json={"allow_edit": False}))
+        self.assertFalse(self.ok(guest.get(bundle))["days"][0]["archived_items"])
+        self.assertEqual(self.ok(self.client.get(bundle))["days"][0]["archived_items"][0]["cost_amount"], 9000)
+
     def test_independent_options_bound_to_trip_and_current_code(self):
         other = self.make_trip()
         other_code = self.make_code(other["id"])

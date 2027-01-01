@@ -26,7 +26,7 @@ def item_links(db: Session, *conditions) -> list[ItemLink]:
         db.exec(
             select(ItineraryItem.saved_place_id, ItineraryItem.id, Day.id, Day.date)
             .join(Day, Day.id == ItineraryItem.day_id)
-            .where(ItineraryItem.deleted_at.is_(None), *conditions)
+            .where(ItineraryItem.deleted_at.is_(None), ItineraryItem.archive_group.is_(None), *conditions)
             .order_by(Day.date, ItineraryItem.position, ItineraryItem.id)
         ).all()
     )

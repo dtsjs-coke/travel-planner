@@ -1,10 +1,11 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.exc import IntegrityError
-from sqlmodel import Session
+from sqlmodel import Session, select
 
 from app.db import get_db
+from app.services.stays import sync_stays
 from app.deps import get_trip_or_404, require_session
-from app.models import Day
+from app.models import Day, ItineraryItem
 from app.schemas import DayCreate, DayRead, DayUpdate
 from app.services.trip_days import is_duplicate_day_error
 
@@ -18,6 +19,7 @@ _DUPLICATE_DAY_DETAIL = "this trip already has a day with that date"
 
 def _commit_day(db: Session, day: Day) -> Day:
     try:
+        sync_stays(db, day.trip_id)
         db.commit()
     except IntegrityError as exc:
         db.rollback()
@@ -52,5 +54,10 @@ def delete_day(day_id: int, db: Session = Depends(get_db)):
     day = db.get(Day, day_id)
     if not day:
         raise HTTPException(status_code=404, detail="Day not found")
+    if db.exec(select(ItineraryItem.id).where(
+        ItineraryItem.day_id == day_id, ItineraryItem.archive_group.is_not(None)
+    )).first() is not None:
+        raise HTTPException(409, "Restore archived stops to another day first")
     db.delete(day)
+    sync_stays(db, day.trip_id)
     db.commit()

@@ -30,6 +30,11 @@ function stripValueErrorPrefix(message: string): string {
 
 /** 동적 값이 섞이지 않은, 문자 그대로 일치하는 문구. */
 const EXACT_MESSAGES: Record<string, string> = {
+  'Restore archived stops to another day first': '이날 보관한 장소가 있어요. 다른 날짜의 보관함에서 먼저 꺼내 주세요.',
+  'Unpin lodging first': '먼저 숙소 고정을 풀어 주세요.',
+  'Lodging is pinned': '고정된 숙소는 옮길 수 없어요. 일정을 새로 불러와 주세요.',
+  'Already restored': '이미 복원한 경로예요. 일정을 새로 불러와 주세요.',
+  'Select movable stops from this day': '일정이 바뀌었어요. 새로 불러온 뒤 보관할 장소를 다시 골라 주세요.',
   // --- 인증 (app/auth.py, app/deps.py) ---
   'Invalid passcode': '접속코드가 맞지 않아요.',
   'Not authenticated': '다시 로그인해 주세요.',

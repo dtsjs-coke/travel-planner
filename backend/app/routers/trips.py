@@ -7,6 +7,7 @@ from sqlmodel import Session, select
 
 from app.auth import Access, get_access
 from app.db import get_db
+from app.services.stays import sync_stays
 from app.deps import get_trip_or_404, require_session
 from app.errors import ApiError
 from app.trip_access import require_trip_write
@@ -52,7 +53,7 @@ def list_trips(access: Access = Depends(get_access), db: Session = Depends(get_d
         db.exec(
             select(Day.trip_id, func.count(ItineraryItem.id))
             .join(ItineraryItem, ItineraryItem.day_id == Day.id)
-            .where(ItineraryItem.deleted_at.is_(None))
+            .where(ItineraryItem.deleted_at.is_(None), ItineraryItem.archive_group.is_(None))
             .group_by(Day.trip_id)
         ).all()
     )
@@ -208,6 +209,8 @@ def update_trip(trip_id: int, body: TripUpdate, db: Session = Depends(get_db)):
     # 사용자가 최신 상태를 보고 다시 판단하도록 409로 돌려준다(트립 수정 자체도 롤백되므로
     # "일부만 반영된" 상태는 생기지 않는다).
     try:
+        if moves_dates:
+            sync_stays(db, trip_id)
         db.commit()
     except IntegrityError as exc:
         db.rollback()

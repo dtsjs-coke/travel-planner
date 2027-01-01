@@ -11,7 +11,7 @@ import { dayColor } from '../../lib/dayColors'
 import { directionsUrl } from '../../lib/travelText'
 import type { ItineraryItem, TripBundle } from '../../types/models'
 import { useTrip, useTripSave, useTripState } from '../shell/tripContext'
-import { Bookings, DayRoute } from './DayRoute'
+import { ArchiveButton, Bookings, DayRoute } from './DayRoute'
 import { useReorderFocus } from './focusBack'
 import { chosenTravel, routeLeg } from './route'
 import { byPosition, timeText } from './stops'
@@ -43,8 +43,9 @@ export function DayPlan({ day }: { day: Day }) {
           {day.label && <span className="ml-1.5 font-normal break-words">{day.label}</span>}
           {items.length > 0 && <small className="ml-2 text-14 font-normal whitespace-nowrap text-ink-2">{items.length}곳</small>}
         </h2>
-        <div className="ml-auto flex shrink-0 gap-3">
+        <div className="ml-auto flex flex-wrap gap-x-3">
           {todayIndex >= 0 && todayIndex !== dayIndex && <TextButton onClick={() => setDayIndex(todayIndex)}>오늘 보기</TextButton>}
+          <ArchiveButton day={day} />
           {items.length > 1 && (
             <TextButton data-reorder-open locked={locked} onClick={() => !blocked() && reorder.open()}>순서 바꾸기</TextButton>
           )}
@@ -83,7 +84,7 @@ export function NowBlock({ items }: { items: ItineraryItem[] }) {
   const { days, todayIndex } = useTrip()
   const { visit, locked } = useStopToggles()
   const viewer = useViewer()
-  const index = items.findIndex((i) => !i.visited_at)
+  const index = items.findIndex((i) => !i.departure_from_id && !i.visited_at)
   const next = items[index]
   const box = 'border-b-8 border-ground px-5 pt-3.5 pb-4.5'
 

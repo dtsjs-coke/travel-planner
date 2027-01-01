@@ -57,6 +57,9 @@ export interface ChecklistItem {
 }
 
 export interface ItineraryItem {
+  is_lodging?: boolean
+  departure_from_id?: number | null
+  archive_group?: string | null
   id: number
   day_id: number
   position: number
@@ -336,7 +339,7 @@ export interface TripBundle {
   generated_at: string
   trip: Trip
   /** `memos`는 옛 사본에 없다 */
-  days: (Day & { items: ItineraryItem[]; memos?: RouteMemo[] })[]
+  days: (Day & { items: ItineraryItem[]; memos?: RouteMemo[]; archived_items?: ItineraryItem[]; archived_memos?: RouteMemo[] })[]
   participants: number[]
   people: Person[]
   choices: Choice[]

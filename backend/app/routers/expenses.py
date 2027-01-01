@@ -74,7 +74,7 @@ def _check_choice(db: Session, choice_id: int | None, kind: str, field: str) -> 
 
 def _check_item(db: Session, item_id: int, trip_id: int) -> Day:
     item = db.get(ItineraryItem, item_id)
-    day = db.get(Day, item.day_id) if item and item.deleted_at is None else None
+    day = db.get(Day, item.day_id) if item and item.deleted_at is None and not item.archive_group else None
     if day is None or day.trip_id != trip_id:
         raise invalid_reference("itinerary_item_id")
     return day
@@ -85,7 +85,7 @@ def _check_leg(db: Session, leg: ExpenseLegRef, trip_id: int) -> Day:
     day = _check_item(db, leg.from_item_id, trip_id)
     ids = db.exec(
         select(ItineraryItem.id)
-        .where(ItineraryItem.day_id == day.id, ItineraryItem.deleted_at.is_(None))
+        .where(ItineraryItem.day_id == day.id, ItineraryItem.deleted_at.is_(None), ItineraryItem.archive_group.is_(None))
         .order_by(ItineraryItem.position, ItineraryItem.id)
     ).all()
     if (leg.from_item_id, leg.to_item_id) not in zip(ids, ids[1:]):

@@ -19,7 +19,7 @@ def _append_items(db: Session, source: Day, target: Day) -> None:
     base = len(
         db.exec(
             select(ItineraryItem.id).where(
-                ItineraryItem.day_id == target.id, ItineraryItem.deleted_at.is_(None)
+                ItineraryItem.day_id == target.id, ItineraryItem.deleted_at.is_(None), ItineraryItem.archive_group.is_(None)
             )
         ).all()
     )
@@ -31,7 +31,7 @@ def _append_items(db: Session, source: Day, target: Day) -> None:
     moved_live = 0
     for item in items:
         item.day_id = target.id
-        if item.deleted_at is None:
+        if item.deleted_at is None and not item.archive_group:
             item.position = base + moved_live
             moved_live += 1
         else:  # 복원하면 붙인 묶음 안의 원래 자리 근처로 간다.

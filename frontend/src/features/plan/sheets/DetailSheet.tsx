@@ -8,17 +8,18 @@ import { useTripSave } from '../../shell/tripContext'
 type Props = Pick<SheetProps, 'title' | 'sub' | 'children'> & {
   editor: 'stopedit' | 'legedit' | 'memoedit'
   value: string
+  readOnly?: boolean
 }
 
 /** 수정으로 바꿔도 닫기와 저장은 원래 일정 줄로 돌아간다. */
-export function DetailSheet({ editor, value, ...props }: Props) {
+export function DetailSheet({ editor, value, readOnly, ...props }: Props) {
   const viewer = useViewer()
   const { locked, blocked } = useTripSave()
   const swap = useSwapLayer()
   return (
     <Sheet
       {...props}
-      footer={!viewer && (
+      footer={!viewer && !readOnly && (
         <Button variant="primary" icon="edit" locked={locked} onClick={() => !blocked() && swap(editor, value)}>
           수정
         </Button>

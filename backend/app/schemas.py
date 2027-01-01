@@ -460,6 +460,9 @@ class ItineraryItemUpdate(PlaceDetailFields):
 
 
 class ItineraryItemRead(ORMModel):
+    is_lodging: bool = False
+    departure_from_id: int | None = None
+    archive_group: str | None = None
     id: int
     day_id: int
     position: int
@@ -1764,6 +1767,8 @@ BUNDLE_VERSION = 1  # 모양이 달라질 때 올린다. 프론트는 모르는 
 
 
 class DayWithItemsRead(DayRead):
+    archived_items: list[ItineraryItemRead] = []
+    archived_memos: list[RouteMemoRead] = []
     items: list[ItineraryItemRead] = []
     memos: list[RouteMemoRead] = []  # 넣은 순서. 자리는 화면이 정한다(ADR-0020)
 

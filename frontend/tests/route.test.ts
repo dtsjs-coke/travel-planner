@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { bestSpot, moveOrder } from '../src/features/plan/stops.ts'
 import { createListSync, stopAtGuide, visibleScrollTop, type RowBox, type SyncState } from '../src/features/plan/listSync.ts'
 import { chosenTravel, dayLegs, findLeg, legExpenses, legExpenseTitle, legOf, memoAfter, memoSlots, routeLeg } from '../src/features/plan/route.ts'
 import { directionsUrl, legInfo, legText } from '../src/lib/travelText.ts'
@@ -13,6 +14,14 @@ const memo = (id: number, more: Partial<RouteMemo> = {}) =>
 const near = { lat: 34.66, lng: 135.5 }
 const far = { lat: 34.7, lng: 135.5 }
 const nowhere = { lat: null, lng: null }
+
+test('길게 옮기는 순서와 추천 삽입 위치가 양 끝 숙소를 지킨다', () => {
+  const stops = [place(1, 0, { departure_from_id: 9 }), place(2, 1), place(3, 2), place(4, 3), place(5, 4, { is_lodging: true })]
+  assert.deepEqual(moveOrder(stops, 1, 3), [1, 3, 4, 2, 5])
+  assert.deepEqual(moveOrder(stops, 3, 1), [1, 4, 2, 3, 5])
+  for (const [from, to] of [[0, 2], [2, 0], [4, 1], [1, 4], [2, 2]]) assert.equal(moveOrder(stops, from, to), null)
+  assert.equal(bestSpot(stops, nowhere).at, 4)
+})
 
 test('고르지 않으면 거리로 정한다', () => {
   assert.match(legText(legInfo(near, { lat: 34.664, lng: 135.5 })!), /^걸어서 약 \d+분, \d+m$/)

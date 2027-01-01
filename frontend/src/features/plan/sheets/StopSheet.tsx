@@ -1,6 +1,6 @@
 /** `stop`(value 장소 id): 메모와 시각은 저장 단추로, 누르는 것(다녀왔어요, 꼭 갈 곳, 옮기기)은 바로 저장한다. */
 import { useState, type CSSProperties } from 'react'
-import { moveItem, reorderItems, updateItem } from '../../../api/items'
+import { setLodging, moveItem, reorderItems, updateItem } from '../../../api/items'
 import { getTripBundle } from '../../../api/trips'
 import { Button, LinkButton, TextButton } from '../../../components/ui/Button'
 import { Chip } from '../../../components/ui/Chip'
@@ -9,7 +9,7 @@ import { Star, Icon } from '../../../components/ui/Icon'
 import { inputClass } from '../../../components/ui/inputClass'
 import { cx } from '../../../components/ui/cx'
 import { AskSave, Sheet } from '../../../components/ui/Sheet'
-import { useBackLayer } from '../../../hooks/useBackLayer'
+import { useBackLayer, useSwapLayer } from '../../../hooks/useBackLayer'
 import { useEdits } from '../../../hooks/useEdits'
 import { useNotify } from '../../../hooks/useNotify'
 import { longDate } from '../../../lib/dates'
@@ -26,7 +26,7 @@ import { useTrip, useTripSave } from '../../shell/tripContext'
 import { baseMoney, curOf, money } from '../../spend/money'
 import { useRegDraft } from '../../find/regDraft'
 import { chosenTravel } from '../route'
-import { findItem, mapsViewUrl, timeText } from '../stops'
+import { pinLabel, findItem, mapsViewUrl, timeText } from '../stops'
 import { useStopToggles } from '../useVisit'
 import { DetailSheet, MemoText } from './DetailSheet'
 
@@ -47,7 +47,7 @@ export function StopSheet({ value, close, editing = false }: SheetViewProps & { 
   }
   const travel = chosenTravel(found.items[found.index - 1], found.item)
   const props = { item: found.item, dayIndex: found.dayIndex, index: found.index, travel }
-  return editing ? <Stop key={found.item.id} {...props} close={close} /> : <StopView {...props} />
+  return editing && !found.item.departure_from_id ? <Stop key={found.item.id} {...props} close={close} /> : <StopView {...props} />
 }
 
 const formOf = (item: ItineraryItem) => ({ notes: item.notes ?? '', start_time: item.start_time?.slice(0, 5) ?? '' })
@@ -71,6 +71,15 @@ function Stop({ item, dayIndex, index, travel, close }: StopProps & { close: () 
   const spend = useBackLayer('spend')
   const link = useBackLayer('linkexpense')
   const fix = useBackLayer('stopfix')
+  const swap = useSwapLayer()
+  const stay = days[dayIndex].items.find((stop) => stop.is_lodging)
+  const [pinning, setPinning] = useState(false)
+  const toggleStay = async () => {
+    setPinning(true)
+    const done = await save(() => setLodging(item.id, !item.is_lodging))
+    setPinning(false)
+    if (done.ok) say(item.is_lodging ? '숙소 고정을 풀었어요.' : '오늘 마지막 일정으로 고정했어요.')
+  }
   const [, setFixDraft] = useRegDraft()
   const { form, set, unsaved, busy, clash, submit, settle, reset } = useEdits({
     initial: formOf(item),
@@ -131,7 +140,7 @@ function Stop({ item, dayIndex, index, travel, close }: StopProps & { close: () 
     })
   }
 
-  const sub = [`${dayIndex + 1}일차 ${index + 1}번째`, item.place_category, item.address].filter(Boolean).join(', ')
+  const sub = [`${dayIndex + 1}일차 ${index + 1}번째`, pinLabel(item), item.place_category, item.address].filter(Boolean).join(', ')
   return (
     <Sheet
       title={item.title}
@@ -197,7 +206,19 @@ function Stop({ item, dayIndex, index, travel, close }: StopProps & { close: () 
         <TextButton icon="plus" locked={locked} onClick={() => !blocked() && spend.open(`item:${item.id}`)}>지출 적기</TextButton>
         <TextButton icon="link" locked={locked} onClick={() => !blocked() && link.open(`item:${item.id}`)}>기존 지출 연결</TextButton>
       </div>}
-      {days.length > 1 && (
+      <div className="border-t border-line py-2">
+        <TextButton locked={locked} disabled={pinning || busy} onClick={() => settleFirst(() => void toggleStay())}>
+          {item.is_lodging ? '숙소 고정 해제' : stay ? '이곳으로 숙소 변경' : '오늘 숙소로 지정'}
+        </TextButton>
+        <p className="pb-1 text-14 text-ink-2">
+          {stay && !item.is_lodging && `${cut(stay.title)}의 고정이 풀려요. `}
+          {item.is_lodging ? '고정을 풀면 다음 날 자동 출발지도 사라져요.' : '오늘 마지막에 고정하고 다음 날 일정이 있으면 아침 출발지로 넣어요.'}
+        </p>
+      </div>
+      {!item.is_lodging && (
+        <TextButton locked={locked} onClick={() => settleFirst(() => swap('archive', `${item.day_id}:${item.id}`))}>메모와 함께 보관하기</TextButton>
+      )}
+      {!item.is_lodging && days.length > 1 && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-line py-2">
           <b className="shrink-0">다른 날로</b>
           <div className="-ml-1 flex flex-wrap gap-1">
@@ -227,7 +248,7 @@ function Stop({ item, dayIndex, index, travel, close }: StopProps & { close: () 
         <a className="inline-flex min-h-11 items-center text-14 font-bold underline underline-offset-4" href={mapsViewUrl(item)} target="_blank" rel="noopener noreferrer">
           구글 지도에서 사진 보기
         </a>
-        <TextButton
+        {!item.is_lodging && <TextButton
           danger
           icon="trash"
           locked={locked}
@@ -238,7 +259,7 @@ function Stop({ item, dayIndex, index, travel, close }: StopProps & { close: () 
           }}
         >
           지우기
-        </TextButton>
+        </TextButton>}
       </div>
       {next && (
         <AskSave
@@ -263,10 +284,10 @@ function StopView({ item, dayIndex, index, travel }: StopProps) {
   const { bundle } = useTrip()
   const spent = bundle.expenses.filter((e) => e.itinerary_item_id === item.id)
   const time = timeText(item)
-  const sub = [`${dayIndex + 1}일차 ${index + 1}번째`, item.place_category, item.address].filter(Boolean).join(', ')
+  const sub = [`${dayIndex + 1}일차 ${index + 1}번째`, pinLabel(item), item.place_category, item.address].filter(Boolean).join(', ')
   const row = 'flex min-h-14 items-center gap-3 border-t border-line'
   return (
-    <DetailSheet title={item.title} sub={<span className="block break-words">{sub}</span>} editor="stopedit" value={String(item.id)}>
+    <DetailSheet title={item.title} sub={<span className="block break-words">{sub}</span>} readOnly={!!item.departure_from_id} editor="stopedit" value={String(item.id)}>
       <LinkButton data-autofocus variant="primary" wide icon="nav" href={directionsUrl(item, { travel })}>길찾기</LinkButton>
       {(item.visited_at || item.is_must_visit) && (
         <p className="mt-3 flex flex-wrap gap-x-4 font-bold">
@@ -284,6 +305,7 @@ function StopView({ item, dayIndex, index, travel }: StopProps) {
           )}
         </p>
       )}
+      {item.departure_from_id && <p className="mt-3 text-14 text-ink-2">전날 숙소에서 출발해요. 이름과 위치는 전날 숙소에서 수정할 수 있어요.</p>}
       {item.notes && <div className="mt-4"><MemoText text={item.notes} /></div>}
       <div className="mt-4">
         {time && (

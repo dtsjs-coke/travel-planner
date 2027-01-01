@@ -1,6 +1,18 @@
 import { apiClient } from './client'
 import type { ItineraryItem, ItemSource } from '../types/models'
 
+export async function setLodging(itemId: number, enabled: boolean) {
+  await apiClient.post(`/api/items/${itemId}/lodging`, { enabled })
+}
+
+export async function archiveStops(dayId: number, ids: number[]) {
+  await apiClient.post(`/api/days/${dayId}/archive`, { item_ids: ids })
+}
+
+export async function restoreStops(itemId: number, dayId: number) {
+  await apiClient.post(`/api/items/${itemId}/unarchive`, { target_day_id: dayId })
+}
+
 export interface ItemCreateInput {
   source: ItemSource
   title: string

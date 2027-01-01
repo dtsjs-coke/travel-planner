@@ -143,17 +143,21 @@ def _copy_items(db: Session, source: Trip, new_days: list[Day], place_ids: dict[
     copies: dict[int, ItineraryItem] = {}
     for item in items:
         day_id = target[item.day_id].id
-        positions[day_id] = positions.get(day_id, -1) + 1
+        if not item.archive_group:
+            positions[day_id] = positions.get(day_id, -1) + 1
         copies[item.id] = _copy(
             item,
             _ITEM_SKIP,
             day_id=day_id,
-            position=positions[day_id],
+            position=item.position if item.archive_group else positions[day_id],
             saved_place_id=place_ids.get(item.saved_place_id),
         )
     db.add_all(copies.values())
     db.flush()  # 새 번호가 있어야 앞 장소를 이어 줄 수 있다.
     for new in copies.values():
+        if new.departure_from_id:
+            stay = copies.get(new.departure_from_id)
+            new.departure_from_id = stay.id if stay else None
         before = copies.get(new.leg_from_id)
         new.leg_from_id = before.id if before else None
         if before is None:

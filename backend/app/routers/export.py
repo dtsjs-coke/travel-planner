@@ -58,7 +58,7 @@ def export_trip_ics(trip: Trip = Depends(get_viewable_trip), db: Session = Depen
             select(ItineraryItem)
             .where(
                 ItineraryItem.day_id.in_([day.id for day in days]),
-                ItineraryItem.deleted_at.is_(None),
+                ItineraryItem.deleted_at.is_(None), ItineraryItem.archive_group.is_(None),
             )
             .order_by(ItineraryItem.day_id, ItineraryItem.position)
         ).all()

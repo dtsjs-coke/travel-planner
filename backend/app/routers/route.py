@@ -35,7 +35,7 @@ def _check_day(db: Session, day_id: int) -> None:
 def _live_item(db: Session, day_id: int, item_id: int) -> ItineraryItem:
     """그날의 지워지지 않은 장소. 그사이 지웠거나 다른 날로 옮겼으면 404."""
     item = db.get(ItineraryItem, item_id)
-    if not item or item.day_id != day_id or item.deleted_at is not None:
+    if not item or item.day_id != day_id or item.deleted_at is not None or item.archive_group:
         raise HTTPException(status_code=404, detail="Item not found")
     return item
 

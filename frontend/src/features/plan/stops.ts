@@ -12,7 +12,17 @@ export function timeText(item: ItineraryItem): string | null {
   return item.end_time ? `${start}~${item.end_time.slice(0, 5)}` : start
 }
 
-export const subText = (item: ItineraryItem) => [item.place_category, item.notes].filter(Boolean).join(', ')
+export const pinLabel = (item: ItineraryItem) =>
+  item.departure_from_id ? '전날 숙소 · 아침 출발 고정' : item.is_lodging ? '오늘 숙소 · 마지막 고정' : ''
+
+export const subText = (item: ItineraryItem) => [pinLabel(item), item.place_category, item.notes].filter(Boolean).join(', ')
+
+export function moveOrder(items: ItineraryItem[], from: number, to: number) {
+  if (!items[from] || !items[to] || from === to || pinLabel(items[from]) || pinLabel(items[to])) return null
+  const ids = items.map((i) => i.id)
+  ids.splice(to, 0, ...ids.splice(from, 1))
+  return ids
+}
 
 export function patchItem(bundle: TripBundle, itemId: number, patch: Partial<ItineraryItem>): TripBundle {
   return { ...bundle, days: bundle.days.map((d) => ({ ...d, items: d.items.map((i) => (i.id === itemId ? { ...i, ...patch } : i)) })) }
@@ -46,10 +56,14 @@ export interface Spot {
 /** 가장 덜 돌아가는 자리. 하루가 공항으로 끝나면 그 뒤에는 넣지 않는다. */
 export function bestSpot(items: ItineraryItem[], place: { lat: number | null; lng: number | null }): Spot {
   if (!items.length) return { at: 0, near: null, say: '첫 장소로 넣어요' }
-  const last: Spot = { at: items.length, near: null, say: `${items[items.length - 1].title} 다음에 넣어요` }
+  const end = items[items.length - 1]
+  const last: Spot = end.is_lodging
+    ? { at: items.length - 1, near: null, say: `${end.title} 앞에 넣어요` }
+    : { at: items.length, near: null, say: `${end.title} 다음에 넣어요` }
   if (place.lat === null || place.lng === null) return last
   let best: { add: number; at: number; from: ItineraryItem } | null = null
   for (const [i, from] of items.entries()) {
+    if (from.is_lodging) continue
     const to = estimateTravelM(from, place)
     if (to === null) continue
     const next = items[i + 1]

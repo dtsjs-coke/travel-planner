@@ -19,7 +19,7 @@ import { useTripMap, usePlanLink } from '../shell/mapContext'
 import { useTrip, useTripSave, useTripState } from '../shell/tripContext'
 import { createCamera } from './camera'
 import { EmptyDay } from './DayPlan'
-import { Bookings, DayRoute } from './DayRoute'
+import { ArchiveButton, Bookings, DayRoute } from './DayRoute'
 import { useReorderFocus } from './focusBack'
 import { NoDates } from './PlanPane'
 import { createPlanSync } from './planSync'
@@ -161,9 +161,10 @@ function List({ phone, mapOn, mapReady, mapBox, fit }: Props) {
         onKeyDown={sync.onUser}
         className={cx('relative min-h-0 overflow-x-hidden overflow-y-auto overscroll-contain', mapOn && phone.size === 2 && phone.drag === null ? 'h-24 shrink-0' : 'flex-1')}
       >
-        {(tools || (day ? today.length > 1 || (!viewer && count > 1) : musts > 0)) && (
-          <div className="flex items-center justify-end gap-3 px-4">
+        {(tools || (day ? !viewer : musts > 0)) && (
+          <div className="flex flex-wrap items-center justify-end gap-x-3 px-4">
             {tools && <TextButton onClick={() => setDayIndex(todayIndex)}>오늘 보기</TextButton>}
+            {day && <ArchiveButton day={day} />}
             {day && count > 1 && (
               <TextButton data-reorder-open locked={locked} onClick={() => !blocked() && reorder.open()}>순서 바꾸기</TextButton>
             )}
@@ -287,7 +288,7 @@ function Handle({ phone, mapBox, listHeight }: { phone: PhoneMap; mapBox: RefObj
 function NextBar({ items, onVisited }: { items: ItineraryItem[]; onVisited: (next: number) => void }) {
   const { days, todayIndex } = useTrip()
   const { visit, locked } = useStopToggles()
-  const index = items.findIndex((i) => !i.visited_at)
+  const index = items.findIndex((i) => !i.departure_from_id && !i.visited_at)
   const next = items[index]
   const box = 'flex min-h-14 shrink-0 items-center gap-1.5 border-b border-line bg-ground py-1 pr-3 pl-4'
   if (!next) {
@@ -314,7 +315,7 @@ function NextBar({ items, onVisited }: { items: ItineraryItem[]; onVisited: (nex
         locked={locked}
         className="min-h-11! shrink-0 px-2.5 text-14"
         onClick={() => {
-          const after = items.find((i) => i.id !== next.id && !i.visited_at)
+          const after = items.find((i) => i.id !== next.id && !i.departure_from_id && !i.visited_at)
           void visit(next, true).then((done) => done && after && onVisited(after.id))
         }}
       >

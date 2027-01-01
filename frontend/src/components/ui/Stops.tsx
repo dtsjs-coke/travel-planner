@@ -2,16 +2,16 @@
  * 일정 줄. 왼쪽 68px이 노선 자리다.
  * `<StopList color><StopRow first .../><Leg icon="walk" shape="walk" text="걸어서 약 9분, 670m" /><StopRow last .../></StopList>`
  */
-import type { CSSProperties, ReactNode } from 'react'
+import type { CSSProperties, ReactNode, Ref } from 'react'
 import { cut } from '../../lib/korean'
 import type { IconName } from '../../lib/marks'
 import type { LegShape } from '../../lib/travelText'
 import { cx } from './cx'
 import { Icon, Star } from './Icon'
 
-export function StopList({ color, children, className }: { color: string; children: ReactNode; className?: string }) {
+export function StopList({ color, children, className, ref }: { color: string; children: ReactNode; className?: string; ref?: Ref<HTMLOListElement> }) {
   return (
-    <ol className={cx('pt-1.5', className)} style={{ '--c': color } as CSSProperties}>
+    <ol ref={ref} className={cx('pt-1.5', className)} style={{ '--c': color } as CSSProperties}>
       {children}
     </ol>
   )
@@ -77,7 +77,12 @@ export function StopRow({ id, no, name, sub, time, must, visited, next, first, l
     </>
   )
   return (
-    <li id={id} data-stop={stopId} aria-current={current || undefined} className={cx('relative', current && 'bg-ground shadow-[inset_4px_0_var(--color-ink)]')}>
+    <li id={id} data-stop={stopId} aria-current={current || undefined} className={cx(
+      'relative select-none [-webkit-touch-callout:none]',
+      'data-dragging:z-10 data-dragging:cursor-grabbing data-dragging:rounded-ctl data-dragging:bg-paper data-dragging:opacity-90 data-dragging:shadow-lg data-dragging:ring-2 data-dragging:ring-(--c)',
+      'data-[drop=before]:shadow-[inset_0_4px_var(--c)] data-[drop=after]:shadow-[inset_0_-4px_var(--c)]',
+      current && 'bg-ground shadow-[inset_4px_0_var(--color-ink)]',
+    )}>
       {!(first && last) && (
         <i aria-hidden="true" className={cx('absolute left-[30px] w-2 bg-(--c)', first ? 'top-7.5' : 'top-0', last ? 'h-7.5' : 'bottom-0')} />
       )}

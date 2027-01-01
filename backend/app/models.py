@@ -106,6 +106,10 @@ class ChecklistItem(SQLModel, table=True):
 class ItineraryItem(SQLModel, table=True):
     __tablename__ = "itinerary_item"
 
+    is_lodging: bool = False
+    departure_from_id: int | None = None  # 전날 숙소의 id. 이 행은 다음 날의 출발 전용이다.
+    archive_group: str | None = Field(default=None, max_length=32)
+
     id: int | None = Field(default=None, primary_key=True)
     day_id: int = Field(
         sa_column=Column(Integer, ForeignKey("day.id", ondelete="CASCADE"), nullable=False)

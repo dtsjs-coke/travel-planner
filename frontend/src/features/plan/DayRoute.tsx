@@ -1,5 +1,7 @@
 /** 하루의 줄: 그날의 예약, 장소, 장소 사이의 이동과 메모. PC의 하루 일정과 휴대폰의 목록이 함께 쓴다. */
 import { Fragment } from 'react'
+import { reorderItems } from '../../api/items'
+import { TextButton } from '../../components/ui/Button'
 import { Row } from '../../components/ui/Row'
 import { Leg, MemoRow, StopList, StopRow } from '../../components/ui/Stops'
 import { useViewer } from '../../context/AuthContext'
@@ -8,12 +10,21 @@ import { dayColor } from '../../lib/dayColors'
 import { findNextPlace } from '../../lib/travelCalc'
 import { legText } from '../../lib/travelText'
 import type { ItineraryItem, TripBundle } from '../../types/models'
-import { useTrip, useTripState } from '../shell/tripContext'
+import { useTrip, useTripSave, useTripState } from '../shell/tripContext'
 import { curOf, money } from '../spend/money'
 import { legExpenses, legOf, memoSlots, routeLeg } from './route'
-import { byPosition, subText, timeText } from './stops'
+import { byPosition, moveOrder, pinLabel, subText, timeText } from './stops'
+import { useStopDrag } from './useStopDrag'
 
 type Day = TripBundle['days'][number]
+
+export function ArchiveButton({ day }: { day: Day }) {
+  const { days } = useTrip()
+  const archive = useBackLayer('archive')
+  const count = days.reduce((n, d) => n + (d.archived_items?.length ?? 0), 0)
+  if (useViewer()) return null
+  return <TextButton onClick={() => archive.open(String(day.id))}>보관함{count > 0 && ` (${count})`}</TextButton>
+}
 
 /** 정보 모음에 날짜를 적어 올린 예약 */
 export function Bookings({ day }: { day: Day }) {
@@ -66,6 +77,17 @@ export function DayRoute({ day, dayIndex, onStop, onDetail, current, mustOnly }:
   const items = mustOnly ? all.filter((i) => i.is_must_visit) : all
   const slots = memoSlots(all, mustOnly ? [] : day.memos)
   const next = findNextPlace(days)
+  const { optimistic, locked } = useTripSave()
+  const movable = !viewer && !locked && !mustOnly && items.filter((i) => !pinLabel(i)).length > 1
+  const drag = useStopDrag(items, movable, (from, to) => {
+    const ids = moveOrder(items, from, to)
+    if (!ids) return
+    const ordered = ids.map((id, position) => ({ ...items.find((item) => item.id === id)!, position }))
+    void optimistic((before) => ({
+      ...before,
+      days: before.days.map((d) => d.id === day.id ? { ...d, items: ordered } : d),
+    }), () => reorderItems(day.id, ids))
+  })
 
   const memos = (slot: number) =>
     slots[slot].map((m) => (
@@ -100,7 +122,9 @@ export function DayRoute({ day, dayIndex, onStop, onDetail, current, mustOnly }:
   }
 
   return (
-    <StopList color={dayColor(dayIndex)}>
+    <>
+    {movable && <p className="px-5 text-13 text-ink-2">장소를 길게 눌러 위아래로 옮겨 보세요.</p>}
+    <StopList ref={drag} color={dayColor(dayIndex)}>
       {memos(0)}
       {items.map((item, i) => {
         const at = all.indexOf(item)
@@ -129,5 +153,6 @@ export function DayRoute({ day, dayIndex, onStop, onDetail, current, mustOnly }:
         )
       })}
     </StopList>
+    </>
   )
 }

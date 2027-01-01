@@ -40,6 +40,7 @@ from typing import Iterable, Sequence
 from sqlmodel import Session, select
 
 from app.models import Day, ItineraryItem, Trip
+from app.services.stays import pin_order
 from app.services.route_order import (
     PIN_FIRST,
     PIN_LAST,
@@ -250,7 +251,7 @@ def _load_items_by_day(db: Session, day_ids: Iterable[int]) -> dict[int, list[It
         select(ItineraryItem)
         .where(
             ItineraryItem.day_id.in_(ids),  # type: ignore[attr-defined]
-            ItineraryItem.deleted_at.is_(None),  # type: ignore[union-attr]
+            ItineraryItem.deleted_at.is_(None), ItineraryItem.archive_group.is_(None),  # type: ignore[union-attr]
         )
         .order_by(ItineraryItem.position, ItineraryItem.id)
     ).all()
@@ -413,7 +414,7 @@ def sort_trip_itinerary(
             inherited_anchor = _coords_of(previous_item)
 
             # --- 끝점: 마지막 날은 여행의 도착점, 중간 날은 숙소 ------------------------
-            lodgings = [item for item in items if is_lodging_item(item)]
+            lodgings = [item for item in items if not item.departure_from_id and is_lodging_item(item)]
             if is_last_day:
                 # 사용자가 확인한 "여행 전체 도착점". 마지막 날에는 숙소 규칙을 쓰지 않는다
                 # (체크아웃한 날이라 그날의 끝은 숙소가 아니라 공항/역이다).
@@ -435,6 +436,11 @@ def sort_trip_itinerary(
                 # 그 전제를 아래에서 실제로 검사한다.
                 continuity_ref = lodgings[0]
 
+            # 직접 지정한 숙소가 있으면 카테고리로 추측한 숙소보다 우선한다.
+            if items[0].departure_from_id or items[-1].is_lodging:
+                continuity_ref = None
+                start_pin = items[0] if items[0].departure_from_id else None
+                end_pin = items[-1] if is_last_day or items[-1].is_lodging else None
             if continuity_ref is not None:
                 if _coords_of(continuity_ref) is None:
                     result.failed_days.append(
@@ -465,6 +471,10 @@ def sort_trip_itinerary(
                     )
                     continue
 
+        if items[0].departure_from_id:
+            start_pin = items[0]
+        if items[-1].is_lodging:
+            end_pin = items[-1]
         placed = [
             _Placed(
                 item=item,
@@ -484,6 +494,7 @@ def sort_trip_itinerary(
         # (b) 없으면 여기서 넘기는 `start`(= 전날의 끝 좌표)다.
         ordered = order_day_places(placed, start=inherited_anchor, style=style)
         ordered_items = [placed_item.item for placed_item in ordered]
+        ordered_items.sort(key=pin_order)
 
         changed = False
         for index, item in enumerate(ordered_items):

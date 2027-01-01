@@ -52,8 +52,12 @@ def build_bundle(db: Session, trip: Trip) -> TripBundle:
         .order_by(ItineraryItem.position, ItineraryItem.id)
     ).all()
     items_by_day: dict[int, list[ItineraryItem]] = {day.id: [] for day in days}
+    archived = {day.id: [] for day in days}
+    archived_ids = {item.id for item in items if item.archive_group}
     for item in items:
-        items_by_day[item.day_id].append(item)
+        bucket = archived if item.archive_group else items_by_day
+        bucket[item.day_id].append(item)
+    archived_memos = {day.id: [] for day in days}
     memos_by_day: dict[int, list[RouteMemo]] = {day.id: [] for day in days}
     for memo in db.exec(
         select(RouteMemo)
@@ -61,7 +65,8 @@ def build_bundle(db: Session, trip: Trip) -> TripBundle:
         .where(Day.trip_id == trip.id, RouteMemo.deleted_at.is_(None))
         .order_by(RouteMemo.id)
     ).all():
-        memos_by_day[memo.day_id].append(memo)
+        bucket = archived_memos if memo.after_item_id in archived_ids else memos_by_day
+        bucket[memo.day_id].append(memo)
 
     members = participant_ids(db, trip.id)
     # 보관된 것까지 모두 준다 — 과거 지출의 이름을 보이려면 필요하다.
@@ -83,7 +88,7 @@ def build_bundle(db: Session, trip: Trip) -> TripBundle:
         (
             (item.saved_place_id, item.id, item.day_id, dates[item.day_id])
             for item in items
-            if item.saved_place_id is not None
+            if item.saved_place_id is not None and not item.archive_group
         ),
         key=lambda link: link[3],
     )
@@ -94,6 +99,8 @@ def build_bundle(db: Session, trip: Trip) -> TripBundle:
         days=[
             DayWithItemsRead(
                 **day.model_dump(),
+                archived_items=[ItineraryItemRead.model_validate(i) for i in archived[day.id]],
+                archived_memos=[RouteMemoRead.model_validate(m) for m in archived_memos[day.id]],
                 items=[ItineraryItemRead.model_validate(i) for i in items_by_day[day.id]],
                 memos=[RouteMemoRead.model_validate(m) for m in memos_by_day[day.id]],
             )
@@ -126,7 +133,10 @@ def without_expenses(bundle: TripBundle) -> TripBundle:
                 decimals={base: default_decimals(base)} | {c.code: c.decimals for c in bundle.currencies},
             ),
             "days": [
-                day.model_copy(update={"items": [i.model_copy(update=no_cost) for i in day.items]})
+                day.model_copy(update={
+                    "items": [i.model_copy(update=no_cost) for i in day.items],
+                    "archived_items": [i.model_copy(update=no_cost) for i in day.archived_items],
+                })
                 for day in bundle.days
             ],
         }
@@ -150,7 +160,7 @@ def only_this_trip(bundle: TripBundle) -> TripBundle:
         choices.update((expense.category_id, expense.payment_method_id))
         currencies.update((expense.currency, expense.base_currency))
     for day in bundle.days:
-        currencies.update(normalize_code(i.cost_currency) for i in day.items if i.cost_currency)
+        currencies.update(normalize_code(i.cost_currency) for i in [*day.items, *day.archived_items] if i.cost_currency)
     for note in bundle.notes:
         people.add(note.author_id)
         people.update(reply.author_id for reply in note.replies)
@@ -180,4 +190,8 @@ def get_trip_bundle(
         return bundle
     # 명단은 남은 것으로 고르므로 지출을 먼저 뺀다.
     bundle.shared_edit = trip.id in access.edit_ids
+    if not bundle.shared_edit:
+        for day in bundle.days:
+            day.archived_items = []
+            day.archived_memos = []
     return only_this_trip(bundle if trip.id in access.expense_ids else without_expenses(bundle))

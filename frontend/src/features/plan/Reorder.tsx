@@ -9,7 +9,8 @@ import type { TripBundle } from '../../types/models'
 import { useSettings } from '../home/queries'
 import { useTrip, useTripSave } from '../shell/tripContext'
 import { focusBack } from './focusBack'
-import { byPosition, subText } from './stops'
+import { byPosition, moveOrder, pinLabel, subText } from './stops'
+import { useStopDrag } from './useStopDrag'
 
 export function Reorder({ day }: { day: TripBundle['days'][number] }) {
   const { dayIndex } = useTrip()
@@ -48,22 +49,23 @@ export function Reorder({ day }: { day: TripBundle['days'][number] }) {
     }
   }, [])
 
-  const move = (from: number, step: -1 | 1) => {
+  const move = (from: number, to: number) => {
     if (blocked()) return
-    const ids = items.map((i) => i.id)
-    const to = from + step
-    ;[ids[from], ids[to]] = [ids[to], ids[from]]
+    const ids = moveOrder(items, from, to)
+    if (!ids) return
     setOrder(ids)
     pending.current = ids
     clearTimeout(timer.current)
     timer.current = setTimeout(() => void flush(), 600)
     // 끝까지 가서 그 화살표가 꺼지면 반대 화살표에 초점을 둔다.
-    if (to === 0 || to === ids.length - 1) {
-      const other = to === 0 ? 'down' : 'up'
+    const first = !items[to - 1] || pinLabel(items[to - 1])
+    if (first || !items[to + 1] || pinLabel(items[to + 1])) {
+      const other = first ? 'down' : 'up'
       requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-move="${other}-${ids[to]}"]`)?.focus())
     }
   }
 
+  const drag = useStopDrag(items, !locked, move)
   const arrow = 'border-[1.5px] border-field'
   return (
     <>
@@ -84,20 +86,22 @@ export function Reorder({ day }: { day: TripBundle['days'][number] }) {
         )}
         <Button data-reorder-done variant="primary" onClick={reorder.close}>다 됐어요</Button>
       </div>
-      <StopList color={dayColor(dayIndex)} className="pb-3">
+      <p className="px-5 text-14 text-ink-2">장소를 길게 눌러 옮기거나 화살표를 누르세요.</p>
+      <StopList ref={drag} color={dayColor(dayIndex)} className="pb-3">
         {items.map((item, i) => (
           <Fragment key={item.id}>
             <StopRow
+              stopId={item.id}
               no={i + 1}
               name={item.title}
               sub={subText(item)}
               visited={!!item.visited_at}
               first={i === 0}
               last={i === items.length - 1}
-              moves={
+              moves={pinLabel(item) ? <b className="pt-2 text-14 text-ink-2">고정</b> :
                 <>
-                  <IconButton icon="up" label={`${item.title} 위로`} data-move={`up-${item.id}`} className={arrow} disabled={i === 0} locked={locked} onClick={() => move(i, -1)} />
-                  <IconButton icon="down" label={`${item.title} 아래로`} data-move={`down-${item.id}`} className={arrow} disabled={i === items.length - 1} locked={locked} onClick={() => move(i, 1)} />
+                  <IconButton icon="up" label={`${item.title} 위로`} data-move={`up-${item.id}`} className={arrow} disabled={!i || !!pinLabel(items[i - 1])} locked={locked} onClick={() => move(i, i - 1)} />
+                  <IconButton icon="down" label={`${item.title} 아래로`} data-move={`down-${item.id}`} className={arrow} disabled={i === items.length - 1 || !!pinLabel(items[i + 1])} locked={locked} onClick={() => move(i, i + 1)} />
                 </>
               }
             />

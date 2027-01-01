@@ -100,11 +100,11 @@ export function tripStatus(
 }
 
 /** 다음 갈 곳: 오늘 날짜에서 `visited_at`이 없는 첫 장소. 없으면 null. */
-export function findNextPlace<I extends { position: number; visited_at: string | null }>(
+export function findNextPlace<I extends { position: number; visited_at: string | null; departure_from_id?: number | null }>(
   days: { date: string; items: I[] }[],
   today: string = localDate(),
 ): I | null {
   const day = days.find((d) => d.date === today)
   if (!day) return null
-  return [...day.items].sort((a, b) => a.position - b.position).find((item) => !item.visited_at) ?? null
+  return [...day.items].sort((a, b) => a.position - b.position).find((item) => !item.departure_from_id && !item.visited_at) ?? null
 }

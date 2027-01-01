@@ -15,6 +15,7 @@ export const SHEET_TITLES = {
   viewcode: '공유용 코드',
   // 7.2 일정과 장소 (1-나)
   stop: '장소',
+  archive: '일정 보관함',
   stopedit: '장소 수정',
   stopfix: '장소 고치기',
   add: '장소 추가',
